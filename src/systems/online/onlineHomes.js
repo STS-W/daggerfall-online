@@ -1095,10 +1095,13 @@ export function createOnlineHomes({
     async farm(mapId, buildingKey, act) {
       const id = idOf(mapId);
       const r = await api.farm({ ...act, mapId: id, buildingKey, character: character() });
-      if (r?.ok && ['plant', 'place-garden', 'buy-animal', 'move-farm'].includes(act.action)) farmVersion++;
+      if (r?.ok && ['plant', 'place-garden', 'buy-animal', 'move-farm', 'remove-garden'].includes(act.action))
+        farmVersion++;
       const row = towns.get(id)?.homes.get(buildingKey);
       if (r?.ok && row && act.action !== 'status') {
         const farmRest = { ...row.farmRest };
+        if (act.action === 'remove-garden')
+          for (const key of Object.keys(farmRest)) if (key.startsWith(act.slot + ':')) delete farmRest[key];
         if (r.data.ready) {
           const localNow = now() / 1000;
           farmRest[act.slot + ':' + act.plant] = localNow + r.data.ready - (r.data.now ?? localNow);

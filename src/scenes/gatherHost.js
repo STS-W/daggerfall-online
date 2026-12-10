@@ -886,7 +886,6 @@ export function createGatherHost(deps) {
     if (a.submit) {
       a.submit(report).then(
         r => {
-          if (r?.ok && a.tool) wearForagingTool(a.tool, deps.entity());
           answered(a, r, before);
         },
         () => hud.toast(t('farm.late', 'Could not confirm the harvest. Try again.')),

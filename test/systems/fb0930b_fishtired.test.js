@@ -197,6 +197,9 @@ test('a lakeside owner can cast from dry ground only at water and loses the sett
   wet=true;
   const cast=s.kind.start(node,{},opts);
   assert.ok(cast.act);
+  cast.act.tick(0.1,{held:false});
+  wet=false;
+  assert.equal(nodes()[0]?.key,node.key,'looking back at the bank after the throw keeps the cast');
   owned=false;s.w.ownYard=false;
   s.kind.frame(0.1,{translation:()=>[0,0,0]});
   assert.equal(cast.act.state.cancelled,true);

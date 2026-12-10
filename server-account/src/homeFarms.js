@@ -1,3 +1,5 @@
+import { FT } from '../../src/systems/foraging/foragingLaw.js';
+import { wearFarmTool } from '../../src/net/farmItems.js';
 import { utcDay } from '../../src/net/marksLaw.js';
 import { farmDailyRoom, farmDailyStatus, countFarmHarvest } from './farmDaily.js';
 import {
@@ -37,6 +39,7 @@ import {
 
 const owner = `map_id = ?1 AND building_key = ?2 AND player = ?3 AND guild_id IS NULL AND deed = 0
   AND EXISTS (SELECT 1 FROM realm_characters WHERE player = ?3 AND id = ?4 AND dead_at IS NULL AND lease IS NOT NULL)`;
+const yardVersion = 'COALESCE((SELECT ver FROM home_yard_cell_ver WHERE map_id=?1 AND cell=(?2 >> 8)),0)';
 const farmReadyAt = (startS, material) => startS + farmGrowDays(material) * 86_400;
 
 export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
@@ -44,12 +47,18 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   const { mapId, buildingKey, character, action, slot, material, revision } = body ?? {};
   if (!homeMapIdOk(mapId) || !homeBuildingKeyOk(buildingKey) || !REALM_ID_RE.test(character))
     return { error: 'bad-home' };
-  const writesRecord = ['plant', 'skin', 'buy-animal'].includes(action);
+  const sickle = action === 'pick' && body.method === 'sickle';
+  const writesRecord = sickle || ['plant', 'skin', 'buy-animal'].includes(action);
   const side = writesRecord ? await realmActFirst(db, player.id, character, body.realm) : null;
   if (side?.error) return side;
   if (writesRecord && !side?.at) return { error: 'realm-needed' };
   const ids = [mapId, buildingKey, player.id, character];
-  const read = db.prepare(`SELECT layout, region, bought_at, farm_plots FROM homes WHERE ${owner}`).bind(...ids);
+  const placing = ['place-garden', 'move-farm', 'buy-animal'].includes(action);
+  const read = db
+    .prepare(
+      `SELECT layout, region, bought_at, farm_plots${placing ? ', ' + yardVersion + ' AS yard_ver' : ''} FROM homes WHERE ${owner}`,
+    )
+    .bind(...ids);
   const home = await read.first();
   if (!home) return { error: 'no-home' };
   const profile = farmProperty(mapId, buildingKey, home.layout);
@@ -77,7 +86,26 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     };
   }
   if (action === 'skin' || action === 'buy-animal')
-    return tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner });
+    return tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner, yardVersion });
+  if (action === 'remove-garden') {
+    if (!GARDEN_SLOTS.includes(slot) || !plots[slot]?.offset || !sameFarmPose(plots[slot], body.from))
+      return { error: 'farm-changed' };
+    delete plots[slot];
+    try {
+      await db.batch([
+        db
+          .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
+          .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots),
+        mustChange(db),
+        db
+          .prepare('DELETE FROM home_crop_picks WHERE map_id=? AND building_key=? AND slot=?')
+          .bind(mapId, buildingKey, slot),
+      ]);
+    } catch {
+      return { error: 'farm-changed' };
+    }
+    return { ok: true, plants: publicPlants(plots) };
+  }
   if (action === 'move-farm' || action === 'place-garden') {
     const moving = action === 'move-farm';
     const id = moving ? slot : GARDEN_SLOTS.find((k) => !plots[k]?.offset);
@@ -86,7 +114,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     if (!stock && !GARDEN_SLOTS.includes(id)) return { error: 'bad-bed' };
     const old = stock ? plots.stock?.[body.plant] : plots[id];
     if (moving && (!old?.offset || !sameFarmPose(old, body.from))) return { error: 'farm-changed' };
-    const size = moving ? (old.size ?? 4) : body.size === undefined ? 4 : body.size;
+    const size = body.size === undefined ? (old?.size ?? 4) : body.size;
     if (!farmPoseOk(body)) return { error: 'bad-garden-site' };
     const piece = { ...old, ...(stock ? {} : { size }), yaw: body.yaw ?? 0, scale: body.scale ?? 1 };
     const rest = moving ? withoutFarmPiece(plots, id, body.plant) : plots;
@@ -108,12 +136,15 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     delete next.scale;
     delete next.yaw;
     Object.assign(next, farmPose(piece));
-    if (!stock && size !== 4) next.size = size;
+    if (!stock) {
+      delete next.size;
+      if (size !== 4) next.size = size;
+    }
     if (stock) plots.stock[body.plant] = next;
     else plots[id] = next;
     const result = await db
-      .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
-      .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots)
+      .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 AND ${yardVersion}=?8`)
+      .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots, home.yard_ver)
       .run();
     return result.meta.changes ? { ok: true, plants: publicPlants(plots) } : { error: 'farm-changed' };
   }
@@ -173,7 +204,17 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       );
     const args = [mapId, buildingKey, stamp];
     const next = farmReadyAt(nowS, old.material);
-    const [result, counted] = await db.batch([
+    const prep = sickle
+      ? await prepareRealmRecord(
+          ctx,
+          player.id,
+          side.at,
+          (save) => (wearFarmTool(save, FT.Sickle) ? null : 'farm-tool'),
+          { outbound: true },
+        )
+      : null;
+    if (prep?.error) return prep;
+    const steps = [
       claim,
       countFarmHarvest(db, 'crop', nowS, mapId, buildingKey, stamp),
       db
@@ -194,8 +235,20 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         ON CONFLICT(player,char_id,profession) DO UPDATE SET xp=excluded.xp,farm_xp_tenths=excluded.farm_xp_tenths,updated_at=excluded.updated_at`,
         )
         .bind(...args, player.id, character, track.xp + xp, credit % 10, nowS),
-    ]);
-    if (!result.meta.changes) {
+    ];
+    // A refused claim must also roll back the tool checkpoint. Keep hand picks
+    // inexpensive and let both paths use the same concurrency and capacity checks.
+    if (prep) steps.splice(2, 0, mustChange(db), ...prep.steps);
+    let result, counted;
+    try {
+      [result, counted] = await db.batch(steps);
+    } catch (error) {
+      if (!prep) throw error;
+      await dropIfUnnamed(db, ctx.bucket, player.id, side.at.id, prep.key);
+      const moved = await recordMovedOf(db, player.id, side.at);
+      if (moved) return moved;
+    }
+    if (!result?.meta.changes) {
       if ((await farmDailyStatus(ctx, player.id)).crop >= FARM_DAILY_LIMIT) return { error: 'farm-crop-limit' };
       const { qty: held } = await db
         .prepare('SELECT COALESCE(SUM(qty),0) AS qty FROM prof_stores WHERE player=? AND char_id=? AND material=?')
@@ -207,8 +260,10 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       if (retryClaim) return tendHomeFarm(ctx, player, body, env, false);
       return { error: 'farm-changed' };
     }
+    if (prep) await dropObjects(ctx.bucket, [prep.prev]);
     return {
       ok: true,
+      ...(prep ? { realm: { seq: prep.seq } } : {}),
       material: old.material,
       qty,
       xp,

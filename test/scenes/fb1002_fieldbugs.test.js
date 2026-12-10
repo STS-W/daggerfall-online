@@ -37,7 +37,7 @@ test('HELM-NET: the report - at sea the net\'s water is everywhere, and the cast
 
 test('HELM-NET by source: the world host\'s fishing kind is busy at a helm, over laid guns and in a boarding', () => {
   assert.match(hostText('src/scenes/world.js'), /busy: \(\) => !!csaRuntime\?\.isSailing\?\.\(\) \|\| !!host\.naval\?\.aiming \|\| !!host\.naval\?\.boarding,/);
-  assert.match(src('src/scenes/fishHost.js'), /if \(dungeon \|\| host\.busy\?\.\(\) \|\| !foragingToolIn\(entity, FT\.FishingNet\) \|\| !inWater\(\)\) return \[\];/);
+  assert.match(src('src/scenes/fishHost.js'), /if \(dungeon \|\| host\.busy\?\.\(\) \|\| !foragingToolIn\(entity, FT\.FishingNet\)\) return \[\];/);
 });
 
 test('HELM-HUSH: the report - at the helm, the first stroke past the wake\'s threshold and every slowing under it crossfade the boat\'s loops, and the crossfade played the loop it fades out again: the host heard a new play and cut it back to its first sample; a loop already playing goes on (mutants: every play counted again)', () => {

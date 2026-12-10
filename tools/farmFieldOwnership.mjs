@@ -1,16 +1,20 @@
 import { DEFAULT_ACTIVATION_DISTANCE } from '../src/player/activate.js';
 
-import { RMB_SIDE } from '../src/world/locationLayout.js';
+import { RMB_TILE_SIDE } from '../src/world/locationEntrance.js';
+import { LOCATION_TYPES } from '../src/formats/mapsFile.js';
 import { segmentHitsRect } from '../src/world/road/roadClearance.js';
 
 export const FARM_FIELD_MARGIN = DEFAULT_ACTIVATION_DISTANCE;
 
+// City plots reach four ground tiles. An open-country pasture or farm can reach twelve.
+export const farmReach = (locationType) => RMB_TILE_SIDE * (locationType === LOCATION_TYPES.TownCity ? 4 : 12);
+
 // Compare a field's centre with the actual building footprints in town metres.
-export function nearestFieldOwner(rect, owners) {
+export function nearestFieldOwner(rect, owners, reach = farmReach()) {
   const x = (rect[0] + rect[2]) / 2,
     z = (rect[1] + rect[3]) / 2;
   let best = null,
-    nearest = Infinity;
+    nearest = reach ** 2;
   for (const owner of owners) {
     const localX = x - owner.originX,
       localZ = z - owner.originZ;
@@ -22,7 +26,8 @@ export function nearestFieldOwner(rect, owners) {
     }
     if (
       d < nearest ||
-      (d === nearest && (Number(owner.mill) < Number(best.mill) || (owner.mill === best.mill && owner.key < best.key)))
+      (d === nearest &&
+        (!best || Number(owner.mill) < Number(best.mill) || (owner.mill === best.mill && owner.key < best.key)))
     ) {
       best = owner;
       nearest = d;
@@ -31,13 +36,17 @@ export function nearestFieldOwner(rect, owners) {
   return best;
 }
 
+export const ISOLATED_FARM_REACH = 32 * RMB_TILE_SIDE;
+export const agriculturalSite = (type, name) =>
+  type === LOCATION_TYPES.HomeFarms || /\b(farm|farmstead|plantation|orchard|grange)\b/i.test(name ?? '');
+
 const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
 
 // The nearest point on the house's actual footprint must have a clear line to the animal.
-// The one-block reach keeps an isolated herd outside distant yards.
-export function pastureOwner(x, z, houses, barriers) {
+// The applicable distance limit also applies when searching past an obstructed house.
+export function pastureOwner(x, z, houses, barriers, reach = farmReach()) {
   let best = null,
-    distance = RMB_SIDE ** 2;
+    distance = reach ** 2;
   for (const house of houses) {
     const [x0, z0, x1, z1] = house.box;
     if (Math.max(x0 - x, 0, x - x1) ** 2 + Math.max(z0 - z, 0, z - z1) ** 2 > distance) continue;

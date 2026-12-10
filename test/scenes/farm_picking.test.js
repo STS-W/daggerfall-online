@@ -117,6 +117,12 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
     yard: () => (own ? { mapId: 1, bk: 6 } : null),
     home: () => ({ own: true }),
     character: () => 'owner',
+    planting: {
+      act: async ({ reserve, call }) => {
+        assert.ok(reserve());
+        return call({ seq: 1 });
+      },
+    },
     now: () => now,
     version: () => revision,
     request: async (m, k, op) => {
@@ -349,7 +355,7 @@ test(
           if (n.slot.startsWith('plot10_')) return 65797;
           return 66048;
         };
-        assert.equal(summer.length, 1738);
+        assert.equal(summer.length, 1378);
         assert.equal(new Set(summer.map((n) => n.x + ',' + n.z)).size, summer.length);
         assert.deepEqual([...new Set(summer.map((n) => n.bk))].sort(), [65792, 65793, 65797, 66048]);
         for (const n of summer) assert.equal(n.bk, ownerOf(n), n.key);
@@ -378,7 +384,8 @@ test(
         assert.ok(clipped.length > 198 && clipped.length < split.length);
         assert.ok(clipped.every((n) => n.bk === (n.plant < 198 ? 256 : 65536)));
       }
-      if (name === 'Caarcun Manor')
+      if (name === 'Caarcun Manor') assert.equal(summer.length, 723);
+      if (name === 'Dermir Manor')
         assert.ok(
           summer.some((n) => n.plant === 483),
           'largest field has 484 independently reachable models',
@@ -386,6 +393,30 @@ test(
     }
   },
 );
+
+test('neighbouring pasture deeds at Wilderwood Rock have disjoint ground', { skip: !HAS_ARENA2 }, async () => {
+  const { maps, blocks } = await bootDoor({ packs: true, arena: false });
+  const region = maps.getRegion(17);
+  const loc = maps.getLocation(17, region.mapNameLookup.get('Wilderwood Rock'));
+  const layout = layoutLocation(loc, maps, blocks, { enhanced: true });
+  const town = farmTown(loc.mapTableData.mapId, 'beautiful-cities+beautiful-villages');
+  const parcels = [65537, 65793].map((key) => {
+    const profile = town.get(key);
+    const block = layout.blocks.find((b) => b.x === ((key >> 16) & 255) && b.y === ((key >> 8) & 255));
+    const frame = block.layout.models.find((model) => model.recordIndex === profile.record).recordAt;
+    const x = block.originX + frame[0],
+      z = block.originZ + frame[2];
+    assert.ok(profile.animals.sheep.length);
+    return farmRects(profile)
+      .slice(profile.cropBounds)
+      .map(([l, t, r, b]) => [x + l, z + t, x + r, z + b]);
+  });
+  for (const [l, t, r, b] of parcels[0]) {
+    for (const [L, T, R, B] of parcels[1]) {
+      assert.ok(Math.min(r, R) - Math.max(l, L) <= 0.05 || Math.min(b, B) - Math.max(t, T) <= 0.05);
+    }
+  }
+});
 
 test(
   'Vanpath assigns every pasture sheep to one of the two homes and leaves the pigs across the fence',

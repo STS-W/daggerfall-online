@@ -1,5 +1,5 @@
 import { posedSpots, SOIL_RADIUS } from './farmLaw.js';
-import { FORAGING_GROUP } from '../systems/foraging/foragingLaw.js';
+import { farmTool, wearFarmTool } from './farmItems.js';
 import { SKINNING_KNIFE } from './professionLaw.js';
 
 // Livestock use the species of the placed billboard in the farm block.
@@ -51,25 +51,8 @@ export function animalAt(profile, plots, slot, plant) {
   return null;
 }
 
-export function farmKnife(pack) {
-  return pack?.items?.find(
-    (item) =>
-      item?.group === FORAGING_GROUP &&
-      item.templateIndex === SKINNING_KNIFE.templateIndex &&
-      Number.isSafeInteger(item.currentCondition) &&
-      item.currentCondition > 0,
-  );
-}
-
-export function wearFarmKnife(pack) {
-  const knife = farmKnife(pack);
-  if (!knife) return null;
-  const index = pack.items.indexOf(knife);
-  if (--knife.currentCondition === 0) pack.items.splice(index, 1);
-  return () => {
-    if (knife.currentCondition++ === 0) pack.items.splice(index, 0, knife);
-  };
-}
+export const farmKnife = (pack) => farmTool(pack, SKINNING_KNIFE.templateIndex);
+export const wearFarmKnife = (pack) => wearFarmTool(pack, SKINNING_KNIFE.templateIndex);
 
 export function animalFoot(radius) {
   return [

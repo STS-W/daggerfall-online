@@ -67,10 +67,10 @@ import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
 import { GARDEN_SLOTS, farmProperty, farmPose, posedSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
 import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
 import { walletReserve } from '../net/realm/realmGoldLaw.js';
-import { farmFootprint, farmSiteClear, sameFarmPose, withoutFarmPiece } from '../net/farmSite.js';
+import { furnitureClearsFarm, farmFootprint, farmSiteClear, sameFarmPose, withoutFarmPiece } from '../net/farmSite.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { nearbyCrops } from './farmPlots.js';
-import { DECOR_YARD_CAP, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
+import { DECOR_YARD_CAP, DECOR_SCALE_MAX, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
 import { homeLookRecords } from '../world/homeLook.js';   // HOME-LOOK (AUDIT): the styles a roof's or a door's family holds
 import { onPathTile } from '../player/exteriorSurface.js';   // FB1001 ROAD-LOT: PlayerMotor.OnPathTile - Daggerfall's own road tiles
 import { RMB_TILE_SIDE } from '../world/locationEntrance.js';   // FB1001 ROAD-LOT: RMBLayout.RMBTileSide, a ground tile's side
@@ -1278,6 +1278,30 @@ export function createHomeYards(deps) {
   const names = new Map();
   /** AUDIT GUILD-YARD: a hall's yard says the hall's words, never "your house". */
   const hallWords = (why) => (cur?.hall && why === YARD_IN_HOUSE ? YARD_IN_HALL : why);
+  function furnitureWhy(piece, foot = []) {
+    if (!cur) return YARD_OFF_LOT;
+    foot ??= [];
+    const lotWhy = yardWhyNot(piece.pos, cur.lot, cur.others, foot, cur.roads, cur.lines);
+    if (lotWhy) return hallWords(lotWhy);
+    const y = cur.yard,
+      origin = originOf(y);
+    const home = deps.homes.homeAt(y.mapId, y.bk);
+    const profile = farmProperty(y.mapId, y.bk, homeClaimLayout(y.mapId));
+    const blocked = () => t('farm.clear', 'Choose clear ground away from other plants, livestock and furniture.');
+    if (!furnitureClearsFarm(piece, profile, home?.plants ?? {})) return blocked();
+    const [x, , z] = piece.pos,
+      point = [origin[0] + x, origin[1], origin[2] + z];
+    const corners = (foot.length ? foot : [[0, 0]]).map(([dx, dz]) => [point[0] + dx, point[2] + dz]);
+    const span =
+      Math.max(0, ...foot.map(([dx, dz]) => Math.hypot(dx, dz))) +
+      FARM_ANIMALS.cattle.radius * DECOR_SCALE_MAX * Math.SQRT2;
+    for (const node of nearbyCrops(entryOf(y), point, deps.translation(y.px, y.py), span)) {
+      const radius = (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1);
+      const [nx, , nz] = node.at();
+      if (yardFootMeets(corners, [nx - radius, nz - radius, nx + radius, nz + radius])) return blocked();
+    }
+    return null;
+  }
   const tool = createDecorTool({
     doc: deps.doc ?? null, win: deps.win ?? null, canvas: deps.canvas ?? null, touch: !!deps.touch, renderer: deps.renderer, pool, names,
     // GUILD-YARD: a hall's yard is `hall` - a piece's half goes to the guild's treasury, never the purse (decorTool.js)
@@ -1303,7 +1327,7 @@ export function createHomeYards(deps) {
     openSlot: (o) => deps.openSlot?.(o), closeSlot: () => {},
     say: (l) => deps.say?.(l), refusal: (w) => deps.refusal?.(w) ?? null, now,
     // HOME-YARD: the lot - a piece off it refused, its edge marked
-    placeOk: (piece, foot) => (cur ? hallWords(yardWhyNot(piece.pos, cur.lot, cur.others, foot, cur.roads, cur.lines)) : YARD_OFF_LOT),   // FB1001 ROAD-LOT: off the road; YARD-JOINED: on the owner's lots
+    placeOk: furnitureWhy,   // FB1001 ROAD-LOT: off the road; YARD-JOINED: on the owner's lots
     lot: lotQuadsHere,   // FB1001 ROAD-LOT: the edge along the road's side; YARD-BORDER: and along the midline
     yardCap: DECOR_YARD_CAP,
     // HOME-LOOK: the house's outside, painted from the yard's panel
@@ -1371,12 +1395,13 @@ export function createHomeYards(deps) {
       const farm = (body) => deps.homes.farm(yard.mapId, yard.bk, body);
       let answer;
       if (spec.slot) {
-        const from = { offset: spec.from.offset, ...farmPose(spec.from) };
+        const from = { offset: spec.from.offset, ...(spec.slot === 'stock' ? {} : {size:spec.from.size ?? 4}), ...farmPose(spec.from) };
         answer = await farm({
           action: 'move-farm',
           slot: spec.slot,
           ...(spec.slot === 'stock' ? { plant: spec.plant } : {}),
           from,
+          ...(spec.size !== undefined && spec.size !== (spec.from.size ?? 4) ? { size: spec.size } : {}),
           ...pose,
         });
       } else if (spec.species) {
@@ -1401,6 +1426,11 @@ export function createHomeYards(deps) {
     return {
       moves,
       canBuy: !!deps.realm?.(),
+      async remove(spec) {
+        const answer = await deps.homes.farm(yard.mapId,yard.bk,{action:'remove-garden',slot:spec.slot,
+          from:{offset:spec.from.offset,size:spec.from.size??4,...farmPose(spec.from)}});
+        deps.say?.(answer?.ok ? t('farm.removed','Garden removed.') : (deps.refusal?.(answer?.error) || t('farm.failedPlacement','Could not save this placement.')));
+      },
       why,
       save,
       ground: (x, z) => deps.farmGround?.(x, z) ?? origin[1] + lot.y,

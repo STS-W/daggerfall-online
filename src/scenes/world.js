@@ -1100,6 +1100,7 @@ import { homeLookRemap } from '../world/homeLook.js';   // HOME-LOOK: a painted 
 import { createStandingHorses } from '../world/standingHorses.js';   // STAND-HORSE: the town's and the Stable's horses as the 3D horse
 import { isStandFlat, standFlatId, standFlatRecord } from '../world/standFlats.js';   // STAND-FLAT: a town horse and a person's flat no StaticNPC holds, a batch each
 import { DECOR_DRAW, decorCullVerdict, offerDecorFigures } from './decor/decorRoom.js';   // PERF-YARD: a placed piece's verdict, from the host's view test; MWNPC18: a yard's figures in their bodies
+import { farmDue } from './farmVisibility.js';
 import { refreshFarmPixel, releaseFarmSoil } from './farmSoil.js';
 import { plantSignature } from './farmPlots.js';
 import { createHomeYards, yardLampRows } from './homeYards.js';   // HOME-YARD: the town's yards, and the owner's decorator outside; YARD-LIGHT: a yard's lamps as the night's scene lights
@@ -27976,11 +27977,14 @@ const _pixelOrder = [];   // NEAR-FIRST: the frame's pixel walk, nearest first -
   // translated through the floating origin at roll time (16 Hz over
   // a handful of animals; recenters are free).
   const animalAmbience = createAnimalAmbience(audio, () => {
-    const out = [];
+    const out = [], nowS = Date.now() / 1000;
     for (const p of built.values()) {
       if (!p.animals || !p.animals.length) continue;
       const t = state.pixelTranslation(p.px, p.py);
-      for (const a of p.animals) out.push({ pos: [a.pos[0] + t[0], a.pos[1] + t[1], a.pos[2] + t[2]], sound: a.sound });
+      for (const a of p.animals) {
+        if (a.farm && farmDue(onlineHomes?.homesIn(p.homeTown), a.farm) > nowS) continue;
+        out.push({ pos: [a.pos[0] + t[0], a.pos[1] + t[1], a.pos[2] + t[2]], sound: a.sound });
+      }
     }
     return out;
   });

@@ -317,7 +317,9 @@ export function fishKind({ book, host }) {
       // HELM-NET (FIELD BUGS 2026-10-02, "New fishing context pop up clashes with come sail away!"): at sea the net's
       // water is everywhere, so the cast stood under the crosshair at the helm and over the guns' aim; while the hands
       // are the ship's (the helm, the guns laid, a boarding) there is no cast - a deck stood on still fishes
-      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];
+      const acting = !!live && !live.act.state.done && !live.act.state.cancelled && live.act.state.phase !== 'wind';
+      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet)) return [];
+      if (!inWater() && !(acting ? host.ownYard?.() : yardShore())) return [];
       // SHORE-CAST (FIELD BUGS 2026-10-05, Discord: "The sea level hitbox is too high in some places", Westhead Moor's
       // beach - "Open Water" under a crosshair on the sand): the net's law above is the ANGLER's - the Ocean's region
       // (31, a whole 819 m pixel, POLITIC.PAK never dilated) or a shore record's whole tile - so its cast stood on dry
@@ -326,7 +328,6 @@ export function fishKind({ book, host }) {
       // thrown: the gather host ends the act when its node goes, and a look swung onto the bank is no reason to lose
       // the haul - but while E is held to WIND the net is not yet thrown, and a look turned onto the sand is a cast
       // onto the sand (AUDIT FB1005 W3).
-      const acting = !!live && !live.act.state.done && !live.act.state.cancelled && live.act.state.phase !== 'wind';
       if (!acting && host.waterAt?.(castAt(host.eye())) === false) return [];
       // HIGH-CAST (FIELD BUGS 2026-10-07): and at the water's level - waterAt reads the ground's plane alone, so the cast
       // stood over the sea from a cliff tens of metres up, and on a deck at every look (the deck, the mast, the crew)

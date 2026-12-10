@@ -48,18 +48,19 @@ function addTarget(index, map, bk, slot, plant, x, y, z, species = null) {
   return node;
 }
 
-export function nearbyCrops(entry, feet, tr) {
+export function nearbyCrops(entry, feet, tr, radius = BUCKET) {
   const index = entry?.cropTargets;
   if (!index?.size || !feet || !tr) return [];
   const x = feet[0] - tr[0],
     z = feet[2] - tr[2],
     bx = Math.floor(x / BUCKET),
     bz = Math.floor(z / BUCKET);
-  const out = [];
-  for (let u = bx - 1; u <= bx + 1; u++)
-    for (let v = bz - 1; v <= bz + 1; v++) {
+  const out = [],
+    span = Math.ceil(radius / BUCKET);
+  for (let u = bx - span; u <= bx + span; u++)
+    for (let v = bz - span; v <= bz + span; v++) {
       for (const n of index.get(`${u},${v}`) ?? []) {
-        if (Math.hypot(n.x - x, n.z - z) <= BUCKET)
+        if (Math.hypot(n.x - x, n.z - z) <= radius)
           out.push({ ...n, lift: 0.35, at: () => [n.x + tr[0], n.y + tr[1], n.z + tr[2]] });
       }
     }

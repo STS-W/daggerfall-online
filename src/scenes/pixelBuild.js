@@ -480,7 +480,11 @@ export function createPixelBuild(host) {
     const addFlat = (archive, record, x, y, z, skin = null) => {
       const c = [x, y, z];
       flatLog.push({ archive, record, c, ...skin });
-      if (skin?.farm) tagFarmCenter(c,skin.farm);
+      if (skin?.farm) {
+        tagFarmCenter(c,skin.farm);
+        if (skin.farm.slot === 'stock' && archive === ANIMALS_ARCHIVE && ANIMAL_SOUND_BY_RECORD[record] != null)
+          pixelAnimals.push({ pos: c, sound: ANIMAL_SOUND_BY_RECORD[record], farm: skin.farm });
+      }
       if (skin?.wild != null) standsOnGround(c);   // FLORA-GROUND, THE RINGS: the wild's flats stand on the ground by its law - the kernel's woods and scatter, the roadside pairs' fallback
     };
     // WOD2: a flat the mod SCALES (LoadObject's `localScale *= scale`,
@@ -771,11 +775,13 @@ export function createPixelBuild(host) {
           // (AddAnimalAudioSource on RMB flats, verbatim). It runs
           // BEFORE DFU's faction test (:363-377), so it is not part of
           // what the NPC pass takes over below.
+          let animalSound;
           if (flat.archive === ANIMALS_ARCHIVE && ANIMAL_SOUND_BY_RECORD[flat.record] != null) {
-            pixelAnimals.push({
+            animalSound = {
               pos: [locLocal[0] + b.originX + flat.x, blockY + flat.y + lift, locLocal[2] + b.originZ + flat.z],
               sound: ANIMAL_SOUND_BY_RECORD[flat.record],
-            });
+            };
+            pixelAnimals.push(animalSound);
           }
           // SURV3: a fountain or a well is a water source (the mod's RegisterCustomActivation list); the dry one only says so
           if (isWaterSourceFlat(flat.archive, flat.record) || isDrySourceFlat(flat.archive, flat.record)) {
@@ -817,6 +823,7 @@ export function createPixelBuild(host) {
           const hillY = hillSeat && isNatureArchive(flat.archive) ? NATURE_FLATS_Y + off - (blockY - locLocal[1]) : null;
           const fy = hillY !== null ? blockY + seatNatureFlat(hillSeat, flat.x, flat.z, hillY) : flat.archive === natureArchive ? locLocal[1] + flat.y + off : blockY + flat.y + lift;
           farmNode = animalAt?.(flat,fx,fy,fz);
+          if (animalSound && farmNode) animalSound.farm = farmNode;
           const planted = cropAt?.(flat,fx,fy,fz);
           if (planted) addFlat(planted[0], planted[1], fx, fy, fz, { farm: farmNode });
           else addFlat(flat.archive, flat.record, fx, fy, fz, { block, n, farm: farmNode });

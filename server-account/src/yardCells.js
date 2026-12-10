@@ -148,7 +148,7 @@ function yardsOfRows(/** @type {any[]} */ rows) {
       !decorYardPieceOf(
         piece,
         piece.pos.some((v) => Math.abs(v) > DECOR_YARD_POS_MAX)
-          ? farmFieldsForRead(row.map_id, row.building_key)
+          ? farmFieldsForRead(row.map_id, row.building_key, piece)
           : null,
       ) ||
       !decorYardHighOk(piece)

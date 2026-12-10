@@ -48,8 +48,8 @@
   {
     "name": "ARENA4B-REFUND-HALF",
     "file": "server-account/src/homes.js",
-    "old": "const refund = Math.max(0, Number(d?.paid) || 0);",
-    "new": "const refund = Math.trunc(Math.max(0, Number(d?.paid) || 0) / 2);",
+    "old": "const decorPaid = Math.max(0, Number(d?.paid) || 0);",
+    "new": "const decorPaid = Math.trunc(Math.max(0, Number(d?.paid) || 0) / 2);",
     "tests": [
       "test/net/arena4b_homes.test.js"
     ]
@@ -102,8 +102,8 @@
   {
     "name": "ARENA4B-DECOR-GUARD",
     "file": "server-account/src/homes.js",
-    "old": "        AND (SELECT COUNT(*) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?3\n        AND (SELECT COALESCE(SUM(CASE WHEN item IS NULL THEN paid ELSE 0 END), 0) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?4`)",
-    "new": "        AND ?3 = ?3 AND ?4 = ?4`)",
+    "old": "        AND (SELECT COUNT(*) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?3\n        AND (SELECT COALESCE(SUM(CASE WHEN item IS NULL THEN paid ELSE 0 END), 0) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?4 AND farm_plots = ?5`)",
+    "new": "        AND ?3 = ?3 AND ?4 = ?4 AND farm_plots = ?5`)",
     "tests": [
       "test/net/arena4b_homes.test.js"
     ]

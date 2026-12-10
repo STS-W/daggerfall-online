@@ -914,7 +914,7 @@ export function createDecorTool(deps) {
       doorways: freeDoorways()?.length ?? null,   // HOME-DOORS: how many doorways a door may hang in, once found
       garden: farm ? size => beginFarm(farm,{size}) : null,
       livestock: farm?.canBuy ? species => beginFarm(farm,{species}) : null,
-      farmMoves: farm?.moves ?? [], moveFarm: spec => beginFarm(farm,spec),
+      farmMoves: farm?.moves ?? [], moveFarm: spec => beginFarm(farm,spec), removeGarden: spec => farm.remove(spec),
       paint: deps.look?.() ?? null,   // HOME-LOOK: the house outside, to paint - or null
       rent: rentView(r),   // HOME-RENT: an online home's rooms to rent, or null
     };

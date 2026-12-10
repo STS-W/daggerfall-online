@@ -59,30 +59,32 @@ test('ARENA4b the arena\'s cell is one law at both ends: Daggerfall\'s map id an
   assert.equal(homeInArenaCell(DF, (1 << 24) + OLD), false, 'past the key\'s shape');
   assert.equal(homeInArenaCell(DF, OLD + 2 ** 32), false, 'a key whose low bits name the cell is still out of shape');
   const S = await standService();
-  const cols = S.env.DB._raw.prepare('PRAGMA table_info(homes)').all().map((c) => c.name).filter((c) => !['map_id', 'building_key', 'guild_id', 'score'].includes(c));
+  const cols = S.env.DB._raw.prepare('PRAGMA table_info(homes)').all().map((c) => c.name).filter((c) => !['map_id', 'building_key', 'guild_id', 'score', 'farm_plots', 'farm_write'].includes(c));
   assert.deepEqual([...HOME_MOVE_CARRIED].sort(), cols.sort(), 'every column of a home\'s row is carried (the key moves, the guild is set after)');   // PIN MOVED: AUDIT HOME-VOTE A2 - the score the database keeps with the votes, which go with the old row (migration 0107)
 });
 
 test('ARENA4b a home MOVED: the row whole at the new key, the old gone; the catalogue\'s and the yard\'s pieces refunded WHOLE onto the record\'s Daggerfall account in the move\'s batch; every piece, the furniture\'s list and the offered rooms gone; a running tenancy carried unlisted and pointless; once (mutants: the old row deleted before the tenancy moves; the refund halved; an item piece refunded; a column not carried; the tenancy kept listed)', async (t) => {
   t.mock.method(Date, 'now', () => T * 1000);
   const { S, raw, owner, bran, R, move, saveOf } = await stood();
+  raw.prepare('UPDATE homes SET farm_plots=?, farm_write=? WHERE map_id=? AND building_key=?')
+    .run(JSON.stringify({ stock: [{ species: 'sheep', offset: [8,2] }] }), 'last-pick', DF, OLD);
   const before = raw.prepare('SELECT * FROM homes WHERE map_id = ? AND building_key = ?').get(DF, OLD);
   const at = R.at();
   const r = await move(owner, { realm: at });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   // PIN MOVED (FIELD BUGS 2026-10-14 QUEST-HOME, test/net/fb1014_questhome.test.js): and the move's one home order, for every page online
-  assert.deepEqual({ ...r.body, realm: undefined, homeOrders: undefined }, { ok: true, mapId: DF, from: OLD, to: NEW, refund: 700, pieces: 2, items: 1, tenancies: 1, withdrawn: 2, hidden: true, realm: undefined, homeOrders: undefined });
+  assert.deepEqual({ ...r.body, realm: undefined, homeOrders: undefined }, { ok: true, mapId: DF, from: OLD, to: NEW, refund: 900, pieces: 2, items: 1, tenancies: 1, withdrawn: 2, hidden: true, realm: undefined, homeOrders: undefined });
   assert.equal(r.body.homeOrders?.length, 1, 'one town, the old house and the new');
   assert.equal(r.body.realm.seq, at.seq + 1, 'the record moved one on - a realm act');
   const after = raw.prepare('SELECT * FROM homes WHERE map_id = ? AND building_key = ?').get(DF, NEW);
-  assert.deepEqual({ ...after, building_key: OLD }, { ...before }, 'every column carried as it stood');
+  assert.deepEqual({ ...after, building_key: OLD }, { ...before, farm_plots: '{}', farm_write: null }, 'every column carried as it stood');
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM homes WHERE map_id = ? AND building_key = ?').get(DF, OLD).n, 0, 'the old key holds nothing');
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM home_decor').get().n, 0, 'every piece went with the old house - catalogue, yard and his own');
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM home_hidden').get().n, 0, 'the furniture taken out is forgotten');
   const rooms = raw.prepare('SELECT * FROM home_rooms ORDER BY room').all();
   assert.equal(rooms.length, 1, 'the offered room and the run-out one withdrawn');
   assert.deepEqual([rooms[0].building_key, rooms[0].room, rooms[0].listed, rooms[0].anchor, rooms[0].tenant, rooms[0].until], [NEW, 1, 0, RENT_ANCHOR_MOVED, bran.id, T + 86400], 'the tenancy carried, unlisted, its point cleared');
-  assert.equal(saveOf().bankAccounts[17].accountGold, 700, 'the pieces back WHOLE into the Daggerfall account, on the record');
+  assert.equal(saveOf().bankAccounts[17].accountGold, 900, 'the pieces back WHOLE into the Daggerfall account, on the record');
   assert.equal(saveOf().goldPieces, 500, 'never the purse');
   // the tenant still walks in and the owner sees the room; the door offers it to nobody
   const town = (await S.call('/v1/homes/town', { mapId: DF, character: 'char-bran' }, bran.secret)).body.homes.find((h) => h.buildingKey === NEW);
@@ -94,9 +96,9 @@ test('ARENA4b a home MOVED: the row whole at the new key, the old gone; the cata
   // once: posted again (an answer lost), the first move answers and nothing moves
   const again = await move(owner, { realm: R.at() });
   assert.equal(again.status, 200);
-  assert.deepEqual([again.body.repeat, again.body.to, again.body.refund], [true, NEW, 700]);
+  assert.deepEqual([again.body.repeat, again.body.to, again.body.refund], [true, NEW, 900]);
   assert.equal(R.at().seq, at.seq + 1, 'the record not moved again');
-  assert.equal(saveOf().bankAccounts[17].accountGold, 700, 'not paid twice');
+  assert.equal(saveOf().bankAccounts[17].accountGold, 900, 'not paid twice');
   assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM home_moves').get().n, 1);
 });
 

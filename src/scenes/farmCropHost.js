@@ -4,9 +4,8 @@ import { farmKnife, wearFarmKnife, FARM_ANIMALS, livestockYield } from '../net/f
 import { BODY_MARK, BODY_REACH, KNIFE_HAND, startSkinningTrace } from './huntHost.js';
 import { SKINNING_KNIFE } from '../net/professionLaw.js';
 import { farmSpot, farmYield, FARM_DAILY_LIMIT } from '../net/farmLaw.js';
-import { plantingMaterial, takePlantingItem } from '../net/farmItems.js';
+import { farmTool, wearFarmTool, plantingMaterial, takePlantingItem } from '../net/farmItems.js';
 import { FT } from '../systems/foraging/foragingLaw.js';
-import { foragingToolIn } from '../systems/foraging/foragingInstall.js';
 import { material as materialOf } from '../net/nodeLaw.js';
 import { tierOpen, TIER_RANKS, STORES_MAX } from '../net/professionLaw.js';
 import { materialLabel } from '../systems/professions/profItems.js';
@@ -147,7 +146,8 @@ export function farmCropKind({
         rest: t('farm.rankNeeded', 'Needs Herbalism {rank}', { rank: TIER_RANKS[tier - 1] }),
         needsRank: TIER_RANKS[tier - 1],
       };
-    if (tier > 1 && !foragingToolIn(entity, FT.Sickle)) return { ...base, rest: t('farm.sickle', 'Needs a Sickle') };
+    if (tier > 1 && (!planting || !farmTool(entity, FT.Sickle)))
+      return { ...base, rest: t('farm.sickle', 'Needs a Sickle') };
     const qty = farmYield(specs?.('herbalism'));
     if (book.storesWorkable(node.bed.material) + qty > STORES_MAX)
       return { ...base, rest: t('farm.roomNeeded', 'Needs room for {qty} in Stores', { qty }) };
@@ -284,29 +284,25 @@ export function farmCropKind({
             return { ok: false, error: 'farm-changed' };
           pending.add(node.key);
           try {
-            const answer = livestock
-              ? await planting.act({
-                  reserve: () => wearFarmKnife(ctx.entity),
-                  call: (realm) =>
-                    request(node.map, node.bk, {
-                      action: 'skin',
-                      slot: node.slot,
-                      plant: node.plant,
-                      ready: node.due,
-                      act: report,
-                      realm,
-                    }),
-                  needsAnswer: true,
-                })
-              : await request(node.map, node.bk, {
+            const body = livestock
+              ? { action: 'skin', slot: node.slot, plant: node.plant, ready: node.due, act: report }
+              : {
                   action: 'pick',
                   slot: node.slot,
                   plant: node.plant,
                   method: act.tool ? 'sickle' : 'hand',
-                  revision: node.bed.revision,
                   ready: node.due,
+                  revision: node.bed.revision,
                   act: report,
-                });
+                };
+            const answer =
+              livestock || act.tool
+                ? await planting.act({
+                    reserve: () => (livestock ? wearFarmKnife(ctx.entity) : wearFarmTool(ctx.entity, FT.Sickle)),
+                    call: (realm) => request(node.map, node.bk, { ...body, realm }),
+                    needsAnswer: true,
+                  })
+                : await request(node.map, node.bk, body);
             if (character() !== actor) return { elsewhere: true };
             node.cache.writes++;
             if (answer?.ok) {

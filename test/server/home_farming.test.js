@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
+import { FT, FORAGING_GROUP } from '../../src/systems/foraging/foragingLaw.js';
 import { BAG_TEMPLATE } from '../../src/net/bagLaw.js';
 import assert from 'node:assert/strict';
 import { PROF_XP_MAX, STORES_MAX, xpForRank } from '../../src/net/professionLaw.js';
@@ -38,6 +39,7 @@ test('existing livestock cooldowns lose one day while planted crops keep their d
   }
 });
 const apple = { group: 'UselessItems2', templateIndex: 1608, stackCount: 3 };
+const sickle = { group: FORAGING_GROUP, templateIndex: FT.Sickle, currentCondition: 10 };
 const rose = { group: 'PlantIngredients1', templateIndex: 19, stackCount: 1 };
 
 test('a farmhouse claim charges the capped spot price and refuses stale or above-cap quotes', async () => {
@@ -271,14 +273,26 @@ test('a tier 3 replacement regrows in six days and yields two units when the pic
     price: farmProperty(mapId, buildingKey).price,
   });
   const plot = (op) =>
-    call('/v1/homes/farm', { mapId, buildingKey, character, slot: 'crop5', plant: 0, ...op }, owner.secret);
+    call(
+      '/v1/homes/farm',
+      {
+        mapId,
+        buildingKey,
+        character,
+        slot: 'crop5',
+        plant: 0,
+        ...(op.method === 'sickle' && { realm: realmAt(env, character) }),
+        ...op,
+      },
+      owner.secret,
+    );
   const bed = async () => (await plot({ action: 'status' })).body.beds.find((b) => b.id === 'crop5');
   assert.equal((await bed()).ready, T0 + 4 * DAY_S);
 
   now += DAY_S;
   layRecord(env, character, {
     ...recordOf(env, character),
-    items: [{ group: 'PlantIngredients2', templateIndex: 22 }],
+    items: [{ group: 'PlantIngredients2', templateIndex: 22 }, sickle],
   });
   const planted = await plot({
     action: 'plant',
@@ -340,7 +354,12 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
     buildingKey = 6;
   const profile = farmProperty(mapId, buildingKey);
   const { character } = await seatHome(owner, { mapId, buildingKey, region: 17, price: profile.price });
-  const plot = (op) => call('/v1/homes/farm', { mapId, buildingKey, character, ...op }, owner.secret);
+  const plot = (op) =>
+    call(
+      '/v1/homes/farm',
+      { mapId, buildingKey, character, ...(op.method === 'sickle' && { realm: realmAt(env, character) }), ...op },
+      owner.secret,
+    );
   const raw = env.DB._raw;
   // A bed established before per-spot planting still supplies all four default crops.
   raw.prepare('UPDATE homes SET farm_plots=? WHERE map_id=? AND building_key=?').run(
@@ -375,7 +394,10 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
     raw
       .prepare("SELECT farm_xp_tenths FROM prof_tracks WHERE player=? AND char_id=? AND profession='herbalism'")
       .get(owner.id, character).farm_xp_tenths;
+  assert.equal((await plot(pick)).body.error, 'farm-tool');
+  layRecord(env, character, { ...recordOf(env, character), items: [sickle] });
   const clean = (await plot(pick)).body;
+  assert.equal(recordOf(env, character).items[0].currentCondition, 9);
   assert.equal(clean.ready, now + 4 * DAY_S);
   assert.deepEqual([clean.qty, clean.xp, fraction()], [1, 4, 6]); // 45 wild XP + 4% = 46.
   const bruised = (await plot({ ...pick, plant: 1, act: { clean: true, bruised: true } })).body;
@@ -384,8 +406,14 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
     .prepare("UPDATE prof_tracks SET xp=? WHERE player=? AND char_id=? AND profession='herbalism'")
     .run(PROF_XP_MAX - 1, owner.id, character);
   const finalPicks = await Promise.all([2, 3].map((plant) => plot({ ...pick, plant })));
+  const retry = finalPicks.findIndex((r) => r.status !== 200);
+  assert.ok(retry >= 0);
+  assert.equal(finalPicks[1 - retry].status, 200);
+  assert.equal(recordOf(env, character).items[0].currentCondition, 7);
+  finalPicks[retry] = await plot({ ...pick, plant: 2 + retry });
   assert.ok(finalPicks.every((r) => r.status === 200 && r.body.qty === 1 && r.body.track.xp === PROF_XP_MAX));
   assert.deepEqual(finalPicks.map((r) => r.body.xp).sort(), [0, 1]);
+  assert.equal(recordOf(env, character).items[0].currentCondition, 6);
 });
 
 test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried knife, and return after two real days', async (t) => {
@@ -535,7 +563,7 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   });
   assert.equal(sow.status, 200);
   const status = (await act({ action: 'status' })).body;
-  assert.equal(status.beds[0].spots[0].ready - status.now, 6 * DAY_S);
+  assert.equal(status.beds[0].spots[0].ready - sow.body.now, 6 * DAY_S);
   const move = { action: 'move-farm', slot: 'bed1', from: { offset: [8, 3] }, offset: [9, 16], yaw: 90, scale: 1.5 };
   assert.equal((await act({ ...move, offset: [8, 6] })).body.error, 'bad-garden-site');
   assert.equal((await act(move)).status, 200);
@@ -543,6 +571,16 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   const after = (await act({ action: 'status' })).body.beds[0];
   assert.deepEqual(after.spots, status.beds[0].spots);
   assert.deepEqual([after.size, after.scale, after.yaw, after.offset], [1, 1.5, 90, [9, 16]]);
+  const resize = { ...move, from: after };
+  assert.equal((await act({ ...resize, size: 5 })).body.error, 'bad-garden-site');
+  assert.equal((await act({ ...resize, size: 4 })).status, 200);
+  assert.equal((await act({ action: 'remove-garden', slot: 'bed1', from: after })).body.error, 'farm-changed');
+  const expanded = (await act({ action: 'status' })).body.beds[0];
+  assert.equal(expanded.size ?? 4, 4);
+  assert.deepEqual(expanded.spots, after.spots);
+  assert.equal((await act({ action: 'remove-garden', slot: 'bed1', from: expanded })).status, 200);
+  assert.equal((await act({ action: 'place-garden', size: 1, offset: [8, 3] })).status, 200);
+  assert.equal((await act({ action: 'status' })).body.beds[0].spots, undefined);
 });
 
 test('account-wide crop and livestock limits race safely and reopen separately at midnight UTC', async (t) => {
@@ -630,13 +668,13 @@ test('account-wide crop and livestock limits race safely and reopen separately a
   assert.equal((await skin(1)).body.dailyHarvest.harvests, 1);
 });
 
-test('ordinary furniture previews, saves, moves and reloads beyond 256 metres inside a surveyed field', async () => {
+test('furniture can use a clear field margin but cannot cover plants or extend a discontinued yard', async () => {
   const { createDecorPlacer } = await import('../../src/systems/decor/decorPlacer.js');
   const { farmRects } = await import('../../src/net/farmLaw.js');
   const { call, registered, seatHome, env } = await standService();
   const owner = await registered('Decorator');
-  const mapId = 1002636826,
-    buildingKey = 197894,
+  const mapId = 39204823,
+    buildingKey = 65792,
     layout = 'beautiful-cities@1+beautiful-villages@1';
   const property = farmProperty(mapId, buildingKey, layout);
   const { character, status } = await seatHome(owner, { mapId, buildingKey, layout, region: 0, price: property.price });
@@ -649,9 +687,9 @@ test('ordinary furniture previews, saves, moves and reloads beyond 256 metres in
     );
   const fields = farmRects(property);
   const make = (x) =>
-    createDecorPlacer({ model: 41000 }, { radius: 1, fields }).pieceAt([x, 0, -3], [0, 0, 0], 'table');
-  const first = make(299),
-    next = make(300);
+    createDecorPlacer({ model: 41000 }, { radius: 1, fields }).pieceAt([x, 0, -135], [0, 0, 0], 'table');
+  const first = make(-146),
+    next = make(-145);
   assert.ok(first && next);
   assert.equal(make(400), null);
   assert.equal((await at('/place', { piece: first })).status, 200);
@@ -665,4 +703,29 @@ test('ordinary furniture previews, saves, moves and reloads beyond 256 metres in
   );
   assert.deepEqual((await at('', {})).body.pieces[0].pos, first.pos);
   assert.equal((await at('/move', { id: first.id, place: { ...first, pos: [400, 0, -3] } })).body.error, 'bad-decor');
+  const farm = (body) => call('/v1/homes/farm', { mapId, buildingKey, character, ...body }, owner.secret);
+  assert.equal((await farm({ action: 'place-garden', offset: [8, 2], size: 1 })).status, 200);
+  const fieldPlant = { ...first, id: 'over-crop', pos: [-143.11, 0, -132.65] };
+  assert.equal((await at('/place', { piece: fieldPlant })).body.error, 'bad-garden-site');
+  const blocked = { ...first, id: 'blocked', pos: [8, 0, 2] };
+  assert.equal((await at('/place', { piece: blocked })).body.error, 'bad-garden-site');
+  assert.equal((await at('/move', { id: first.id, place: blocked })).body.error, 'bad-garden-site');
+  const rev = (await at('', {})).body.rev;
+  assert.equal(
+    (await at('/batch', { txn: 'farm-field-table-0002', rev, put: [blocked], drop: [] })).body.error,
+    'bad-garden-site',
+  );
+  assert.deepEqual((await at('', {})).body.pieces[0].pos, first.pos);
+
+  // A piece bought on an old, larger deed can still be moved from its saved spot.
+  const db = env.DB._raw;
+  db.prepare("UPDATE home_decor SET place=json_set(place,'$.pos',json('[299,0,-3]')) WHERE id=?").run(first.id);
+  db.exec(
+    readFileSync(new URL('../../server-account/migrations/0241_existing_farm_decor.sql', import.meta.url), 'utf8'),
+  );
+  const old = (await at('', {})).body.pieces[0];
+  assert.deepEqual(old.pos, [299, 0, -3]);
+  assert.equal((await at('/place', { piece: { ...old, id: 'new-table' } })).body.error, 'bad-decor');
+  assert.equal((await at('/move', { id: first.id, place: next })).status, 200);
+  assert.equal((await at('', {})).body.pieces[0].legacyFarmYard, undefined);
 });

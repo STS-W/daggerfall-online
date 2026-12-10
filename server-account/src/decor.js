@@ -1,3 +1,4 @@
+import { furnitureClearsFarm } from '../../src/net/farmSite.js';
 import { farmProperty, farmRects, farmFieldsForRead } from '../../src/net/farmLaw.js';
 // @ts-check
 // ═══════════════════════════════════════════════════════════════════
@@ -107,10 +108,19 @@ export const OWNS = `EXISTS (SELECT 1 FROM (SELECT ? AS m, ? AS b, ? AS p, ? AS 
       AND ${guildPowerSql('decorate', 'g.rank', 'g.guild_id')}
       AND EXISTS (SELECT 1 FROM realm_characters rc WHERE rc.id = g.char_id AND rc.player = k.p))))`;   // AUDIT GUILD1d S2: a realm character's - its moves and stations are paid on its record, never on a client's word
 /** GUILD1d: the guild whose hall a building is, or null (a home, or nobody's). */
-async function yardFields(db,map,key,pos) {
-  if (!Array.isArray(pos) || !pos.some(v => Math.abs(v)>DECOR_YARD_POS_MAX)) return null;
-  const home = await db.prepare('SELECT layout FROM homes WHERE map_id=? AND building_key=? AND guild_id IS NULL').bind(map,key).first();
-  return home && farmRects(farmProperty(map,key,home.layout));
+async function yardFarm(db, map, key) {
+  return db
+    .prepare('SELECT guild_id, layout, farm_plots FROM homes WHERE map_id=? AND building_key=?')
+    .bind(map, key)
+    .first();
+}
+export function farmDecorGuard(home, map, key) {
+  // A garden or purchased animal may move while the furniture's payment is prepared.
+  if (!home || home.guild_id != null) return { sql: '', binds: [] };
+  return {
+    sql: ' AND EXISTS (SELECT 1 FROM homes WHERE map_id=? AND building_key=? AND farm_plots=?)',
+    binds: [map, key, home.farm_plots],
+  };
 }
 const hallGuildOf = async (db, mapId, buildingKey) => (await db.prepare('SELECT guild_id FROM homes WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first())?.guild_id ?? null;
 
@@ -193,13 +203,14 @@ export function pieceOfRow(row) {
     try { item = JSON.parse(row.item); } catch { return null; }
   }
   const fields = row.yard === 1 && Array.isArray(place.pos) && place.pos.some((v) => Math.abs(v) > DECOR_YARD_POS_MAX)
-    ? farmFieldsForRead(row.map_id, row.building_key) : null;
-  return decorPieceOf({
+    ? farmFieldsForRead(row.map_id, row.building_key, place) : null;
+  const piece = decorPieceOf({
     ...place, id: row.id,
     model: row.model ?? null,
     flat: row.model == null ? [row.flat_archive, row.flat_record] : null,
     item,
   }, fields);
+  return piece && row.yard === 1 && place.legacyFarmYard ? { ...piece, legacyFarmYard: true } : piece;
 }
 
 /** The shared first steps of every write: a registered account, a home named, a character, the hour's writes.
@@ -358,7 +369,9 @@ export async function placeDecor(ctx, player, { mapId, buildingKey, character, p
   }
   const shut = await writeDoor(ctx, player, { mapId, buildingKey, character }, true);   // AUDIT REALM2 S2: a realm character's
   if (shut) return { error: shut };
-  const sent = yard === true ? decorYardPieceOf(piece, await yardFields(ctx.db,mapId,buildingKey,piece?.pos)) : decorPieceOf(piece);   // HOME-YARD: outside, the yard's own law
+  const farm = yard === true && !S.seat ? await yardFarm(db,mapId,buildingKey) : null;
+  const profile = farm && farm.guild_id == null ? farmProperty(mapId,buildingKey,farm.layout) : null;
+  const sent = yard === true ? decorYardPieceOf(piece, farmRects(profile)) : decorPieceOf(piece);   // HOME-YARD: outside, the yard's own law
   if (yard === true && sent && !decorYardHighOk(sent)) return { error: 'yard-high' };   // YARD-HEIGHT: never a tower
   if (!sent || !decorScaleOk(sent)) return { error: 'bad-decor' };   // DECOR-FIGURE: one of Daggerfall's people at its own size
   // GUILD1d: a hall holds the catalogue's pieces alone - never a keeper's own thing (whose would it be at the sale?);
@@ -389,12 +402,14 @@ export async function placeDecor(ctx, player, { mapId, buildingKey, character, p
   const pv = typeof p.item?.pv === 'string' ? p.item.pv : null;
   const pvSql = pv ? ' AND EXISTS (SELECT 1 FROM products WHERE provenance = ? AND owner = ? AND listed = 0)' : '';
   const [stockSql, stockBinds] = guildStockGuard(p, mapId, buildingKey);   // GUILD-SHOP: while the guild owns one more than its halls stand
+  const guard = farmDecorGuard(farm,mapId,buildingKey);
+  if (farm && !furnitureClearsFarm(sent,profile,JSON.parse(farm.farm_plots))) return {error:'bad-garden-site'};
   const insert = db.prepare(`INSERT OR IGNORE INTO ${S.table} (map_id, building_key, id, model, flat_archive, flat_record, place, placed_at, item, paid, yard)
     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${S.owns} AND (SELECT COUNT(*) FROM ${S.table} WHERE ${countSql}) < ?
-      AND ${ruleSql}${pvSql}${stockSql}`)
+      AND ${ruleSql}${pvSql}${stockSql}${guard.sql}`)
     .bind(mapId, buildingKey, p.id, p.model, p.flat?.[0] ?? null, p.flat?.[1] ?? null, placeJson(p), nowS, p.item ? JSON.stringify(p.item) : null,
       side.at ? ledger : 0, out, mapId, buildingKey, player.id, character, ...countBinds, out ? DECOR_YARD_CAP : (guildHall ? DECOR_HALL_CAP : roomCap),
-      ...ruleBinds, ...(pv ? [pv, player.id] : []), ...stockBinds);
+      ...ruleBinds, ...(pv ? [pv, player.id] : []), ...stockBinds, ...guard.binds);
   /** AUDIT GUILD1d S3: a placement the hall's rule refused, in its own word - or null. AUDIT PROF-541 B2: a kept piece's
    *  row gone between, 'bad-decor' (the piece is not what was sent). */
   const hallWord = async () => (pv && !(await db.prepare('SELECT 1 FROM products WHERE provenance = ? AND owner = ? AND listed = 0').bind(pv, player.id).first()) ? 'bad-decor'
@@ -442,7 +457,10 @@ export async function moveDecor(ctx, player, { mapId, buildingKey, character, id
   const row = await db.prepare(`SELECT * FROM ${S.table} WHERE map_id = ? AND building_key = ? AND id = ? AND ${S.owns}`)
     .bind(mapId, buildingKey, id, mapId, buildingKey, player.id, character).first();
   if (!row) return { error: 'no-decor' };
-  const fields = row.yard === 1 ? await yardFields(db, mapId, buildingKey, place?.pos) : null;
+  const farm = row.yard === 1 && !S.seat ? await yardFarm(db,mapId,buildingKey) : null;
+  const profile = farm && farm.guild_id == null ? farmProperty(mapId,buildingKey,farm.layout) : null;
+  const fields = farmRects(profile);
+  const guard = farmDecorGuard(farm,mapId,buildingKey);
   const pl = decorPlaceOf(place, fields);
   if (!pl) return { error: 'bad-decor' };
   // DECOR2a: the moved piece must be one the law takes, as a placed one must - the owner's own item never comes to cost
@@ -457,14 +475,15 @@ export async function moveDecor(ctx, player, { mapId, buildingKey, character, id
   if (was.station === 'vendor' && (pl.station ?? null) !== 'vendor' && await vendorStocked(db, mapId, id)) return { error: 'vendor-stocked' };
   if (row.yard === 1 && !decorYardPlaceOf(pl, fields)) return { error: 'bad-decor' };   // HOME-YARD: a yard's piece stays a yard's
   if (row.yard === 1 && !decorYardHighOk(pl)) return { error: 'yard-high' };   // YARD-HEIGHT: nor moved up into a tower
+  if (farm && !furnitureClearsFarm(pl,profile,JSON.parse(farm.farm_plots))) return {error:'bad-garden-site'};
   const { delta, ledger } = decorGoldMove(was, pl, row.paid);   // AUDIT REALM L1-F3: half back of what records paid
   const hall = delta > 0 ? await S.guildOf(db, mapId, buildingKey) : null;
   if (hall) {
     // GUILD1d: a hall's piece shrunk - its half back to the guild's treasury, never to the keeper who shrank it
     return hallPieceBack(ctx, player, hall, {
       delta,
-      write: db.prepare(`UPDATE ${S.table} SET place = ?, paid = ? WHERE map_id = ? AND building_key = ? AND id = ? AND place = ? AND paid = ? AND ${S.owns}`)
-        .bind(placeJson(pl), ledger, mapId, buildingKey, id, row.place, row.paid, mapId, buildingKey, player.id, character),
+      write: db.prepare(`UPDATE ${S.table} SET place = ?, paid = ? WHERE map_id = ? AND building_key = ? AND id = ? AND place = ? AND paid = ? AND ${S.owns}${guard.sql}`)
+        .bind(placeJson(pl), ledger, mapId, buildingKey, id, row.place, row.paid, mapId, buildingKey, player.id, character, ...guard.binds),
       after: async () => pieceOfRow(await db.prepare(`SELECT * FROM ${S.table} WHERE map_id = ? AND building_key = ? AND id = ?`).bind(mapId, buildingKey, id).first()),
       refusal: async () => 'no-decor',
     });
@@ -475,16 +494,16 @@ export async function moveDecor(ctx, player, { mapId, buildingKey, character, id
     // REALM P2.2b: a resize or a station, paid or given back on the record with the move - from the row as it was read
     return realmDecorWrite(ctx, player, side.at, {
       mapId, buildingKey, delta, regionOf: S.regionOf,
-      write: db.prepare(`UPDATE ${S.table} SET place = ?, paid = ? WHERE map_id = ? AND building_key = ? AND id = ? AND place = ? AND paid = ? AND ${S.owns}`)
-        .bind(placeJson(pl), ledger, mapId, buildingKey, id, row.place, row.paid, mapId, buildingKey, player.id, character),
+      write: db.prepare(`UPDATE ${S.table} SET place = ?, paid = ? WHERE map_id = ? AND building_key = ? AND id = ? AND place = ? AND paid = ? AND ${S.owns}${guard.sql}`)
+        .bind(placeJson(pl), ledger, mapId, buildingKey, id, row.place, row.paid, mapId, buildingKey, player.id, character, ...guard.binds),
       after: async () => pieceOfRow(await db.prepare(`SELECT * FROM ${S.table} WHERE map_id = ? AND building_key = ? AND id = ?`).bind(mapId, buildingKey, id).first()),
       refusal: async () => 'no-decor',
     });
   }
   // AUDIT YARD-HEIGHT Y7: the row as read - a room's piece removed and placed again in the yard under its id between the
   // read and this write took a room's place past the yard's law (its height, its light and its craft)
-  const r = await db.prepare(`UPDATE ${S.table} SET place = ? WHERE map_id = ? AND building_key = ? AND id = ? AND yard = ? AND ${S.owns}`)
-    .bind(placeJson(pl), mapId, buildingKey, id, row.yard, mapId, buildingKey, player.id, character).run();
+  const r = await db.prepare(`UPDATE ${S.table} SET place = ? WHERE map_id = ? AND building_key = ? AND id = ? AND yard = ? AND ${S.owns}${guard.sql}`)
+    .bind(placeJson(pl), mapId, buildingKey, id, row.yard, mapId, buildingKey, player.id, character, ...guard.binds).run();
   if (!r?.meta?.changes) return { error: 'no-decor' };
   const now = await db.prepare(`SELECT * FROM ${S.table} WHERE map_id = ? AND building_key = ? AND id = ?`).bind(mapId, buildingKey, id).first();
   const piece = now ? pieceOfRow(now) : null;

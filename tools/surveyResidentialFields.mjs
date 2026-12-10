@@ -13,11 +13,19 @@ import { homeListedOff } from '../src/net/homeListingLaw.js';
 import { homeOnlinePrice } from '../src/net/homeLaw.js';
 import { blockBuildingCount, makeBuildingKey } from '../src/systems/talk/talkTopics.js';
 import { LIVESTOCK_PRICE } from '../src/net/farmAnimals.js';
-import { cropPatches, nearestFieldOwner, mergeRanges, FARM_FIELD_MARGIN } from './farmFieldOwnership.mjs';
+import {
+  cropPatches,
+  farmReach,
+  ISOLATED_FARM_REACH,
+  nearestFieldOwner,
+  mergeRanges,
+  FARM_FIELD_MARGIN,
+} from './farmFieldOwnership.mjs';
 
-export function surveyResidentialFields(blocks, arch, enhanced = false) {
+export function surveyResidentialFields(blocks, arch, enhanced = false, patternOf = null) {
   const cache = new Map(),
     buildings = new Map(),
+    buildingCounts = new Map(),
     feet = new Map();
   const meshes = new Map();
   function classicMesh(id) {
@@ -71,9 +79,19 @@ export function surveyResidentialFields(blocks, arch, enhanced = false) {
           z = m.matrix[14],
           spots = sowField(spec, 504, x, m.matrix[13], z, { solid, nextSpot: () => ordinal++ });
         const ranges = mergeRanges(spots.map((f) => [f.farmPlant, f.farmPlant + 1]));
-        if (ranges.length) parts.push({ rect: [x - u, z - v, x + u, z + v], ranges });
+        if (ranges.length) parts.push({ rect: [x - u, z - v, x + u, z + v], ranges, spots });
       }
     }
+    if (patternOf)
+      for (const p of parts) {
+        p.pattern = patternOf(
+          (p.group ?? p.spots).flatMap((f) => [
+            Math.round((f.x - p.rect[0]) * 100),
+            Math.round((f.z - p.rect[1]) * 100),
+          ]),
+        );
+        delete p.spots;
+      }
     cache.set(name, parts);
     return parts;
   }
@@ -108,10 +126,14 @@ export function surveyResidentialFields(blocks, arch, enhanced = false) {
           });
       }
     }
+    buildingCounts.set(
+      name,
+      df?.rmbBlock?.subRecords?.filter((sub) => sub.interior?.block3dObjectRecords?.length > 0).length ?? 0,
+    );
     buildings.set(name, rows);
     return rows;
   }
-  return (ext, town, { shapeOf, intern, map, layout }) => {
+  return (ext, town, { shapeOf, intern, map, layout, reach = farmReach(), agricultural = false }) => {
     const cells = ext.blockNames.map((n, i) => ({
       name: blocks.checkName(n),
       x: i % ext.width,
@@ -129,12 +151,16 @@ export function surveyResidentialFields(blocks, arch, enhanced = false) {
         candidates.push({ ...c, ...b, key, originX: c.x * RMB_SIDE, originZ: c.y * RMB_SIDE });
       }
     if (!candidates.length) return;
+    if (agricultural && candidates.length === 1 && cells.reduce((n, c) => n + buildingCounts.get(c.name), 0) === 1)
+      reach = ISOLATED_FARM_REACH;
     const additions = new Map();
     for (const { c, cell, part } of fields) {
       const rect = shift(part.rect, c.x * RMB_SIDE, c.y * RMB_SIDE),
-        h = nearestFieldOwner(rect, candidates);
+        h = nearestFieldOwner(rect, candidates, reach);
+      if (!h) continue;
       const a = additions.get(h) ?? { bounds: [], slots: new Map() };
       additions.set(h, a);
+      if (patternOf) (a.cropPatterns ??= []).push(part.pattern);
       a.bounds.push(
         shift(rect, -h.x * RMB_SIDE - h.at[0], -h.y * RMB_SIDE - h.at[2]).map((v) => Math.round(v * 100) / 100),
       );
@@ -149,7 +175,7 @@ export function surveyResidentialFields(blocks, arch, enhanced = false) {
           add(local ? 'crop' + f.record : 'plot' + cell + '_' + f.record, f.plant, f.plant + 1);
       } else for (const [start, end] of part.ranges) add('field' + cell, start, end);
     }
-    if (stock) pastures.assign(cells, candidates, additions);
+    if (stock) pastures.assign(cells, candidates, additions, reach);
     for (const [h, a] of additions) {
       const base = homeOnlinePrice(h.ground, cells.length);
       const crops = [],
@@ -184,6 +210,7 @@ export function surveyResidentialFields(blocks, arch, enhanced = false) {
         ...a.stock,
         ...(a.stock ? { cropBounds: a.cropBounds } : {}),
         crops,
+        ...(a.cropPatterns ? { cropPatterns: a.cropPatterns } : {}),
         fields,
         ...(patches.length ? { patches } : {}),
         sizes,

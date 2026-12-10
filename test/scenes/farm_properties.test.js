@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { farmTown, farmProperty, farmBeds, farmRects, inField, canPlant } from '../../src/net/farmLaw.js';
 import { homeListedPrice, homeGroundPrice } from '../../src/net/homeListingLaw.js';
-import { pastureOwner } from '../../tools/farmFieldOwnership.mjs';
+import { LOCATION_TYPES } from '../../src/formats/mapsFile.js';
+import { publicFarmView } from '../../src/net/farmLaw.js';
+import { farmDue } from '../../src/scenes/farmVisibility.js';
+import { farmReach, nearestFieldOwner, pastureOwner, ISOLATED_FARM_REACH } from '../../tools/farmFieldOwnership.mjs';
 import { animalAt } from '../../src/net/farmAnimals.js';
 import { blockCrops, blockLivestock, cropPicture, drawGardenBeds } from '../../src/scenes/farmPlots.js';
 import { lotOfFrame, yardWhyNot } from '../../src/scenes/homeYards.js';
@@ -61,6 +64,12 @@ test('classic farmhouse, provincial template and ordinary house resolve to the c
   assert.ok(farmRects(farm).length);
   const [x, z] = farmRects(farm)[0];
   assert.ok(inField(farmRects(farm), x, z));
+});
+
+test('the two outer houses in Grimvale have no deed to the distant root bulb fields', () => {
+  for (const layout of ['beautiful-villages', 'beautiful-cities+beautiful-villages']) {
+    for (const key of [66060, 66063]) assert.deepEqual(farmProperty(1349624280, key, layout)?.sizes ?? [], []);
+  }
 });
 
 test('Beautiful Villages attaches the outlying crop blocks to Rlictta Grange and replaces their winter and summer art', () => {
@@ -219,16 +228,16 @@ test('a closer mill owns the field, and an equidistant farmhouse wins independen
   }
 });
 
-test('Berbaaqnia field prices exclude blocked soil and only surviving ordinals offer interactions', async () => {
-  const map = 16124193,
-    key = 131332;
+test('Surveyed field prices exclude blocked soil and only surviving ordinals offer interactions', async () => {
+  const map = 418787688,
+    key = 66314;
   const town = farmTown(map, 'beautiful-cities+beautiful-villages');
   const p = town.get(key);
-  assert.equal(p.price, 488000);
+  assert.equal(p.price, 168400);
   const slot = 'field' + p.fields[0];
   assert.equal(
     p.sizes.reduce((a, b) => a + b, 0),
-    476,
+    73,
   );
   const { farmHasSpot } = await import('../../src/net/farmLaw.js');
   const index = new Map();
@@ -236,7 +245,8 @@ test('Berbaaqnia field prices exclude blocked soil and only surviving ordinals o
   const visit = blockCrops(map, null, { x: Math.floor(cell / 8), y: cell % 8, blockName: 'test' }, town, index);
   for (let i = 0; i < 484; i++) visit({ archive: 301, record: 19, farmPlant: i }, i * 4, 0, 0);
   const nodes = [...index.values()].flat().filter((n) => n.bk === key);
-  assert.equal(nodes.length, 476);
+  assert.equal(nodes.length, 73);
+  assert.equal(farmHasSpot(p, slot, 164), false);
   assert.ok(nodes.every((n) => farmHasSpot(p, slot, n.plant)));
   const before = nodes.length;
   visit({ archive: 511, record: 22 }, 0, 0, 0, 1);
@@ -310,7 +320,43 @@ test('farm soil swaps immediately on harvest, reskin and regrowth, leaving sheep
   assert.equal(uploads, frees);
 });
 
-test('pasture ownership uses the closest reachable footprint, an intervening boundary and a one-block range', () => {
+test('fields and animals have the same distance limit measured from the nearest building footprint', () => {
+  const box = [-4, -2, 0, 2];
+  const house = { key: 1, originX: 0, originZ: 0, box, rects: [box], mill: false };
+  for (const limit of [farmReach(LOCATION_TYPES.TownCity), farmReach(LOCATION_TYPES.HomeFarms), ISOLATED_FARM_REACH]) {
+    for (const [x, inside] of [
+      [limit, true],
+      [limit + 0.01, false],
+    ]) {
+      assert.equal(nearestFieldOwner([x - 1, -1, x + 1, 1], [house], limit) === house, inside);
+      assert.equal(pastureOwner(x, 0, [house], [], limit)?.house === house, inside);
+    }
+  }
+});
+
+test('legacy bed deadlines apply to its original plants while replacements keep their own timers', () => {
+  const view = publicFarmView(
+    JSON.stringify({
+      bed1: {
+        planted: true,
+        ready: 100,
+        spots: {
+          1: { ready: 50 },
+          2: { ready: 200 },
+        },
+      },
+    }),
+    JSON.stringify({ 'bed1:3': 150 }),
+    75,
+  );
+  const homes = new Map([[6, view]]);
+  assert.deepEqual(
+    [0, 1, 2, 3].map((plant) => farmDue(homes, { bk: 6, slot: 'bed1', plant })),
+    [100, 50, 200, 150],
+  );
+});
+
+test('pasture ownership uses the closest reachable footprint and respects intervening boundaries', () => {
   const house = (key, box) => ({ key, box, rects: [box], mill: false });
   const west = house(1, [0, 0, 4, 4]),
     east = house(2, [20, 0, 24, 4]);

@@ -21,9 +21,31 @@ const shift = (r, x, z) => [r[0] + x, r[1] + z, r[2] + x, r[3] + z];
 const boundaries = new Set([41206, 41207, 41208, 41209, 41901, ...Object.values(WALL_MODELS), 447, CITY_WALL_PIECE]);
 const rectMeets = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 
+const PASTURE_TILE = RMB_TILE_SIDE / 2;
+
+// Split a shared tile between neighbouring animals until every part has one deed.
+function divideHoofTile(stock, rect) {
+  if (stock.every((a) => a.house === stock[0].house)) {
+    for (const a of stock) a.hoofRect = rect;
+    return;
+  }
+  const spread = (axis) => Math.max(...stock.map((a) => a[axis])) - Math.min(...stock.map((a) => a[axis]));
+  const axis = spread('x') >= spread('z') ? 'x' : 'z';
+  const index = axis === 'x' ? 0 : 1;
+  stock.sort((a, b) => a[axis] - b[axis]);
+  const middle = (stock[0][axis] + stock.at(-1)[axis]) / 2;
+  const i = stock.findIndex((a) => a[axis] > middle);
+  const cut = (stock[i - 1][axis] + stock[i][axis]) / 2;
+  const left = rect.slice(),
+    right = rect.slice();
+  left[index + 2] = right[index] = cut;
+  divideHoofTile(stock.slice(0, i), left);
+  divideHoofTile(stock.slice(i), right);
+}
+
 // A pasture spans the herd and its approach. Rasterize it in half tiles and merge adjoining runs.
-function pastureGround(house, herd, houses, barriers) {
-  const S = RMB_TILE_SIDE / 2;
+function pastureGround(house, herd, houses, barriers, hoofCells, reachLimit) {
+  const S = PASTURE_TILE;
 
   const reach = DEFAULT_ACTIVATION_DISTANCE;
   const points = herd.flatMap((a) => [
@@ -48,7 +70,7 @@ function pastureGround(house, herd, houses, barriers) {
   const [hx, hz] = house.rects[0];
   const radius =
     Math.min(
-      RMB_SIDE,
+      reachLimit,
       Math.hypot(
         Math.max(Math.abs(bounds[0] - hx), Math.abs(bounds[2] - hx)),
         Math.max(Math.abs(bounds[1] - hz), Math.abs(bounds[3] - hz)),
@@ -73,8 +95,9 @@ function pastureGround(house, herd, houses, barriers) {
       for (let ix = Math.ceil(Math.min(...xs) / S - 0.5); ix <= Math.floor(Math.max(...xs) / S - 0.5); ix++) {
         const rect = [ix * S, iz * S, (ix + 1) * S, (iz + 1) * S];
         if (
+          hoofCells.has(ix + ',' + iz) ||
           near.some((w) => rectMeets(rect, w.rect)) ||
-          pastureOwner((ix + 0.5) * S, z, houses, barriers)?.house !== house
+          pastureOwner((ix + 0.5) * S, z, houses, barriers, reachLimit)?.house !== house
         ) {
           run = null;
           continue;
@@ -95,11 +118,10 @@ function pastureGround(house, herd, houses, barriers) {
     }
     previous = next;
   }
-  // A hoof can stand beside a fence or across a cell's midline. Keep its actual interaction
-  // point, trimming its apron against the nearest separating edge of each obstruction.
+  // Occupied tiles have a single shared partition for the entire town. This also
+  // retains the interaction point of a sheep standing just beside a fence.
   for (const a of herd) {
-    if (edge.some((r) => a.x >= r[0] + 1 && a.x <= r[2] - 1 && a.z >= r[1] + 1 && a.z <= r[3] - 1)) continue;
-    const r = [a.x - reach, a.z - reach, a.x + reach, a.z + reach];
+    const r = a.hoofRect.slice();
     for (const { rect: b } of near) {
       if (!rectMeets(r, b)) continue;
       const gaps = [b[0] - a.x, b[1] - a.z, a.x - b[2], a.z - b[3]];
@@ -149,7 +171,7 @@ export function surveyPastures(blocks, arch, enhanced, footprint) {
     return data;
   }
 
-  function assign(cells, candidates, additions) {
+  function assign(cells, candidates, additions, reach) {
     const groups = new Map(),
       barriers = [],
       houses = candidates.map((h) => {
@@ -162,6 +184,7 @@ export function surveyPastures(blocks, arch, enhanced, footprint) {
         ];
         return { ...h, owner: h, rects, box };
       });
+    const hoofCells = new Map();
     const byKey = new Map(houses.map((h) => [h.key, h]));
     for (const c of cells) {
       for (const w of read(c.name).barriers)
@@ -177,19 +200,34 @@ export function surveyPastures(blocks, arch, enhanced, footprint) {
         minZ = (c.y - 1) * RMB_SIDE,
         maxX = (c.x + 2) * RMB_SIDE,
         maxZ = (c.y + 2) * RMB_SIDE;
-      const nearby = houses.filter((h) => Math.abs(h.x - c.x) <= 1 && Math.abs(h.y - c.y) <= 1);
-      const walls = barriers.filter((w) => rectMeets([minX, minZ, maxX, maxZ], w.rect));
+      const isolated = reach > RMB_SIDE;
+      const nearby = isolated ? houses : houses.filter((h) => Math.abs(h.x - c.x) <= 1 && Math.abs(h.y - c.y) <= 1);
+      const walls = isolated ? barriers : barriers.filter((w) => rectMeets([minX, minZ, maxX, maxZ], w.rect));
       for (const f of stock) {
         const x = c.x * RMB_SIDE + f.x,
           z = c.y * RMB_SIDE + f.z;
-        const result = pastureOwner(x, z, nearby, walls);
+        // Walk the historic search range to preserve saved harvest numbers after the cutoff.
+        const result = pastureOwner(x, z, nearby, walls, Math.max(reach, RMB_SIDE));
         if (!result) continue;
         const { house, ax, az } = result;
         if (!groups.has(house)) groups.set(house, []);
-        groups.get(house).push({ ...f, x, z, ax, az, c, localX: f.x, localZ: f.z });
+        const distance = Math.hypot(x - ax, z - az);
+        const additional = distance > RMB_SIDE || Math.abs(house.x - c.x) > 1 || Math.abs(house.y - c.y) > 1;
+        const a = { ...f, x, z, ax, az, additional, house, c, localX: f.x, localZ: f.z };
+        groups.get(house).push(a);
+        if (distance > reach) continue;
+        const key = Math.floor(x / PASTURE_TILE) + ',' + Math.floor(z / PASTURE_TILE);
+        if (!hoofCells.has(key)) hoofCells.set(key, []);
+        hoofCells.get(key).push(a);
       }
     }
-    for (const [h, herd] of groups) {
+    for (const [key, stock] of hoofCells) {
+      const [x, z] = key.split(',').map((v) => Number(v) * PASTURE_TILE);
+      divideHoofTile(stock, [x, z, x + PASTURE_TILE, z + PASTURE_TILE]);
+    }
+    for (const [h, historical] of groups) {
+      const herd = historical.filter((a) => a.hoofRect);
+      if (!herd.length) continue;
       const minX = Math.min(h.x, ...herd.map((a) => a.c.x)) - 1,
         maxX = Math.max(h.x, ...herd.map((a) => a.c.x)) + 2;
       const minZ = Math.min(h.y, ...herd.map((a) => a.c.y)) - 1,
@@ -200,6 +238,8 @@ export function surveyPastures(blocks, arch, enhanced, footprint) {
         herd,
         houses.filter((b) => b.x >= minX && b.x < maxX && b.y >= minZ && b.y < maxZ),
         barriers.filter((w) => rectMeets(region, w.rect)),
+        hoofCells,
+        reach,
       );
       const a = additions.get(h.owner) ?? { bounds: [], slots: new Map() };
       additions.set(h.owner, a);
@@ -211,19 +251,22 @@ export function surveyPastures(blocks, arch, enhanced, footprint) {
       const animals = {},
         sources = {},
         numbers = {};
-      for (const f of herd) {
+      const reserved = {};
+      for (const f of historical.sort((a, b) => Number(a.additional) - Number(b.additional))) {
         const sp = f.species;
         const position = [
           round((f.c.x - h.x) * RMB_SIDE + f.localX - h.at[0]),
           round((f.c.y - h.y) * RMB_SIDE + f.localZ - h.at[2]),
         ];
         const same = f.c.x === h.x && f.c.y === h.y;
-        const n = (numbers[sp] ??= []);
+        const n = (reserved[sp] ??= []);
         const oldIndex = same
           ? (old[sp]?.findIndex(([x, z], i) => x === position[0] && z === position[1] && !n.includes(i)) ?? -1)
           : -1;
         const next = oldIndex >= 0 ? oldIndex : Math.max((old[sp]?.length ?? 0) - 1, ...n) + 1;
         n.push(next);
+        if (!f.hoofRect) continue;
+        (numbers[sp] ??= []).push(next);
         (animals[sp] ??= []).push(position);
         (sources[sp] ??= []).push(same ? f.address : [f.c.x - h.x, f.c.y - h.y, f.c.name, f.address]);
       }

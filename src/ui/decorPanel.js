@@ -817,13 +817,21 @@ export function createDecorPanel({
     if (station) b.append(one('station', t('decor.panel.badge.station', 'A crafting station')));
     return b;
   }
-  const gardenSize = el('select', 'dfdecor-select');
-  gardenSize.setAttribute('aria-label', t('farm.sizeLabel', 'Garden size'));
-  for (let n = 1; n <= 4; n++) {
-    const option = el('option', null, t('farm.spotCount','{n, plural, one {# soil spot} other {# soil spots}}',{n}));
-    option.value = String(n);
-    gardenSize.append(option);
+  function sizeControl(label) {
+    const select = el('select', 'dfdecor-select');
+    select.setAttribute('aria-label', label);
+    for (let n = 1; n <= 4; n++) {
+      const option = el(
+        'option',
+        null,
+        t('farm.spotCount', '{n, plural, one {# soil spot} other {# soil spots}}', { n }),
+      );
+      option.value = String(n);
+      select.append(option);
+    }
+    return select;
   }
+  const gardenSize = sizeControl(t('farm.sizeLabel', 'Garden size'));
   const gardenButton = chip(
     t('farm.placeGarden', 'Place garden'),
     false,
@@ -846,11 +854,39 @@ export function createDecorPanel({
       choice.append(option);
     });
     choice.value = view.farmMoves[Number(chosenFarm)] ? chosenFarm || '0' : '0';
-    choice.addEventListener('change', () => {
+    const size = sizeControl(t('farm.resizeLabel', 'Soil spots in selected garden'));
+    let confirming = false;
+    const removeName = t('farm.remove', 'Remove garden');
+    const remove = chip(
+      removeName,
+      false,
+      () => {
+        if (!confirming) {
+          confirming = true;
+          remove.textContent = t('farm.confirmRemove', 'Remove garden and its plants?');
+          return;
+        }
+        const selected = view.farmMoves[Number(choice.value)],
+          run = view.removeGarden;
+        hide();
+        run(selected);
+      },
+      'nature',
+    );
+    const selectFarm = () => {
       chosenFarm = choice.value;
-    });
+      const spec = view.farmMoves[Number(chosenFarm)];
+      size.hidden = remove.hidden = !!spec.species;
+      size.value = String(spec.size ?? 4);
+      confirming = false;
+      remove.textContent = removeName;
+    };
+    selectFarm();
+    choice.addEventListener('change', selectFarm);
     return [
       choice,
+      size,
+      remove,
       chip(
         'Move',
         false,
@@ -858,7 +894,7 @@ export function createDecorPanel({
           const spec = view.farmMoves[Number(choice.value)],
             move = view.moveFarm;
           hide();
-          move(spec);
+          move(spec.species ? spec : { ...spec, size: Number(size.value) });
         },
         'nature',
       ),
@@ -1253,7 +1289,7 @@ export function createDecorPanel({
     (view?.own ?? []).map((e) => `${e.key}:${e.name}:${e.count ?? 1}`).join(','),   // DECOR2a: the pack's list
     (view?.base ?? []).map((it) => `${it.key}:${it.name}:${it.hidden ? 1 : 0}:${it.holds ? 1 : 0}:${it.room ?? ''}`).join(','),   // BASE-HIDE
     (view?.rooms ?? []).map((r) => `${r.id}:${r.name}`).join(','), view?.roomId ?? '', view?.doorways ?? '',
-    (view?.farmMoves ?? []).map(s => s.name).join(','), view?.yard ? 'y' : '', view?.paint ? homeLookSig(view.paint.current) : '-',   // HOME-YARD; HOME-LOOK
+    (view?.farmMoves ?? []).map(s => s.name + (s.size ?? '')).join(','), view?.yard ? 'y' : '', view?.paint ? homeLookSig(view.paint.current) : '-',   // HOME-YARD; HOME-LOOK
     (view?.paint?.caravan ?? []).map((r) => `${r.part}:${r.current}`).join(','),   // WAGONS2: the caravan's inside, painted
     paintPart === 'roof' || paintPart === 'door' ? String(lookRecordsOf(paintPart, (paintLook?.[paintPart] ?? decorLookStart(paintPart)).climate)) : '',   // HOME-LOOK (AUDIT): a family's count answered
     view?.rent ? `${view.rent.due}:${view.rent.busy ? 1 : 0}${view.rent.loaded ? 1 : 0}${view.rent.finding ? 1 : 0}:${(view.rent.rows ?? []).map((r) => `${rentKeyOf(r)}:${r.offer ? `${r.offer.price}.${r.offer.taken ? 1 : 0}.${r.offer.listed ? 1 : 0}.${r.offer.until ?? ''}` : '-'}`).join(',')}` : ''].join('|');   // HOME-RENT (RENT-FRESH, RENT-ORPHANS: read, and still finding - each changes what the view says)   // DECOR-ROOMS: the tabs, and the one chosen; HOME-DOORS: the doorways free

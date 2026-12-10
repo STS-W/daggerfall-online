@@ -46,6 +46,7 @@
 // building that is somebody else's is exactly as absent as one that is
 // nobody's - one word, `no-home`, for both.
 // ═══════════════════════════════════════════════════════════════════
+import { LIVESTOCK_PRICE } from '../../src/net/farmAnimals.js';
 import { publicFarmView } from '../../src/net/farmLaw.js';
 import { accountKind, displayName, overRate } from './accounts.js';
 import { CHAR_ID_RE, DB_ROOT } from './service.js';
@@ -780,7 +781,8 @@ export async function arenaMoveHome(ctx, player, { mapId, from, to, character, r
   const d = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN item IS NULL THEN paid ELSE 0 END), 0) AS paid,
       COALESCE(SUM(CASE WHEN item IS NULL THEN 1 ELSE 0 END), 0) AS pieces FROM home_decor WHERE map_id = ? AND building_key = ?`).bind(mapId, from).first();
   const n = Number(d?.n) || 0, pieces = Number(d?.pieces) || 0;
-  const refund = Math.max(0, Number(d?.paid) || 0);
+  const decorPaid = Math.max(0, Number(d?.paid) || 0);
+  const refund = decorPaid + (JSON.parse(home.farm_plots).stock?.length ?? 0) * LIVESTOCK_PRICE;
   const rooms = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN tenant IS NOT NULL AND until > ?1 THEN 1 ELSE 0 END), 0) AS kept, COUNT(*) AS n
       FROM home_rooms WHERE map_id = ?2 AND building_key = ?3`).bind(nowS, mapId, from).first();
   const tenancies = Number(rooms?.kept) || 0, withdrawn = (Number(rooms?.n) || 0) - tenancies;
@@ -818,8 +820,8 @@ export async function arenaMoveHome(ctx, player, { mapId, from, to, character, r
     // the room as it was read, or nothing
     db.prepare(`DELETE FROM homes WHERE map_id = ?1 AND building_key = ?2
         AND (SELECT COUNT(*) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?3
-        AND (SELECT COALESCE(SUM(CASE WHEN item IS NULL THEN paid ELSE 0 END), 0) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?4`)
-      .bind(mapId, from, n, refund),
+        AND (SELECT COALESCE(SUM(CASE WHEN item IS NULL THEN paid ELSE 0 END), 0) FROM home_decor WHERE map_id = ?1 AND building_key = ?2) = ?4 AND farm_plots = ?5`)
+      .bind(mapId, from, n, decorPaid, home.farm_plots),
     mustChange(db),
     ...(gid != null ? [db.prepare('UPDATE homes SET guild_id = ? WHERE map_id = ? AND building_key = ? AND guild_id IS NULL').bind(gid, mapId, to), mustChange(db)] : []),
   );

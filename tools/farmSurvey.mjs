@@ -9,7 +9,7 @@ import * as W from '../src/formats/worldData/worldDataReplacement.js';
 import { openWorldDataPack } from '../src/formats/worldData/worldDataPack.js';
 import { setValue } from '../src/systems/settings/settings.js';
 import { homeListings } from '../src/net/homeListingLaw.js';
-import { packFarmShapes } from './farmFieldOwnership.mjs';
+import { farmReach, agriculturalSite, packFarmShapes } from './farmFieldOwnership.mjs';
 import { surveyResidentialFields } from './surveyResidentialFields.mjs';
 import { installTownStandIns } from '../src/world/townStandIns.js';
 import { loadWorldAtlas, rolledPlacesPastBay } from './atlasMeasure.mjs';
@@ -21,6 +21,13 @@ const mapsBytes = ['MAPS.BSA', 'CLIMATE.PAK', 'POLITIC.PAK'].map(bytes);
 const blockBytes = bytes('BLOCKS.BSA');
 const shapes = [],
   shapeIds = new Map();
+const cropPatterns = [],
+  patternIds = new Map();
+function patternOf(points) {
+  const key = JSON.stringify(points);
+  if (!patternIds.has(key)) patternIds.set(key, cropPatterns.push(points) - 1);
+  return patternIds.get(key);
+}
 const profiles = [],
   profileIds = new Map(),
   layouts = {};
@@ -63,7 +70,7 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
     W.registerWorldDataPack(openWorldDataPack(pack, { blocks }), () => true, { priority: i + 1 });
   }
   W.quietLocationOverrides(true);
-  const assignFields = surveyResidentialFields(blocks, arch, townPacks);
+  const assignFields = surveyResidentialFields(blocks, arch, townPacks, patternOf);
   const shapeOf = (bounds) => {
     const key = JSON.stringify(bounds);
     if (!shapeIds.has(key)) {
@@ -80,11 +87,11 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
       .filter((row) => row.sale === false)
       .map((row) => row.map),
   );
-  function surveyTown(ext, map) {
-    const signature = JSON.stringify([ext.width, ext.blockNames, curated.has(map) ? map : null]);
+  function surveyTown(ext, map, reach, agricultural) {
+    const signature = JSON.stringify([ext.width, ext.blockNames, reach, agricultural, curated.has(map) ? map : null]);
     if (grids.has(signature)) return grids.get(signature);
     const town = [];
-    assignFields(ext, town, { shapeOf, intern, map, layout });
+    assignFields(ext, town, { shapeOf, intern, map, layout, reach, agricultural });
     grids.set(signature, town);
     return town;
   }
@@ -104,12 +111,14 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
         ext = loc?.exterior?.exteriorData;
       if (!ext?.blockNames) continue;
       const map = loc.mapTableData.mapId >>> 0;
-      const town = surveyTown(ext, map);
+      const reach = farmReach(loc.mapTableData.locationType);
+      const agricultural = agriculturalSite(loc.mapTableData.locationType, loc.name);
+      const town = surveyTown(ext, map, reach, agricultural);
       if (town.length) group(groups, town, map);
       if (!provinces[map]) continue;
       const original = maps.locationReplaced(r, l) ? maps.readClassicLocation(r, l)?.exterior?.exteriorData : ext;
       if (!original?.blockNames) continue;
-      const inherited = surveyTown(original, provinces[map][0]);
+      const inherited = surveyTown(original, provinces[map][0], reach, agricultural);
       if (inherited.length) {
         farmTemplates.add(map);
         group(country, inherited, map);
@@ -130,5 +139,5 @@ for (const name of Object.keys(layouts)) {
 }
 writeFileSync(
   'src/net/farmProperties.json',
-  JSON.stringify({ profiles, layouts, ...packFarmShapes(shapes), provinces, provincialLayouts }) + '\n',
+  JSON.stringify({ profiles, cropPatterns, layouts, ...packFarmShapes(shapes), provinces, provincialLayouts }) + '\n',
 );

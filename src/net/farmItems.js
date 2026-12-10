@@ -57,3 +57,23 @@ export function takePlantingItem(pack, { source, index, material }) {
   list.splice(index, 1);
   return () => list.splice(index, 0, item);
 }
+
+// Reserve the same carried tool in the live inventory and in the realm checkpoint.
+export function farmTool(pack, templateIndex) {
+  return pack?.items?.find(
+    (item) =>
+      item?.group === FORAGING_GROUP &&
+      item.templateIndex === templateIndex &&
+      Number.isSafeInteger(item.currentCondition) &&
+      item.currentCondition > 0,
+  );
+}
+export function wearFarmTool(pack, templateIndex) {
+  const tool = farmTool(pack, templateIndex);
+  if (!tool) return null;
+  const index = pack.items.indexOf(tool);
+  if (--tool.currentCondition === 0) pack.items.splice(index, 1);
+  return () => {
+    if (tool.currentCondition++ === 0) pack.items.splice(index, 0, tool);
+  };
+}

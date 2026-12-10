@@ -1,3 +1,4 @@
+import { furnitureClearsFarm } from '../../src/net/farmSite.js';
 import { farmProperty, farmRects } from '../../src/net/farmLaw.js';
 // @ts-check
 // DECOR-BATCH: one Confirm writes a home's final differences, all of them or none.
@@ -13,7 +14,7 @@ import {
   DECOR_BATCH_OPS, decorCapOf, DECOR_HALL_CAP, DECOR_ID_RE, DECOR_OPS_MAX, DECOR_OPS_WINDOW_S, DECOR_TXN_RE, DECOR_YARD_CAP,
   decorGoldMove, decorPieceOf, decorScaleOk, decorYardHighOk, decorYardPieceOf,
 } from '../../src/net/decorLaw.js';
-import { OWNS, pieceOfRow, provenOf, vendorStocked } from './decor.js';
+import { OWNS, farmDecorGuard, pieceOfRow, provenOf, vendorStocked } from './decor.js';
 import {
   dropIfUnnamed, dropObjects, getRealmBlob, mustChange, prepareRealmRecord, realmActFirst, realmSaveTextOf, realmSideOf, REALM_ID_RE,
 } from './realm.js';
@@ -88,8 +89,10 @@ export async function commitDecorBatch(ctx, player, body = {}) {
     try { return { ...JSON.parse(prior.result), repeat: true }; } catch { return { error: 'decor-txn' }; }
   }
 
-  const home = await db.prepare('SELECT guild_id, region, ground, layout FROM homes WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first();   // DECOR-ROOMY: and its ground
-  const fields = yard && home && !home.guild_id ? farmRects(farmProperty(mapId,buildingKey,home.layout)) : null;
+  const home = await db.prepare('SELECT guild_id, region, ground, layout, farm_plots FROM homes WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first();   // DECOR-ROOMY: and its ground
+  const profile = yard && home && !home.guild_id ? farmProperty(mapId,buildingKey,home.layout) : null;
+  const fields = farmRects(profile);
+  const plots = yard && home && JSON.parse(home.farm_plots);
   if (!home) return { error: 'no-home' };
   const hall = home.guild_id != null;
 
@@ -111,6 +114,7 @@ export async function commitDecorBatch(ctx, player, body = {}) {
     const sent = yard ? decorYardPieceOf(raw, fields) : decorPieceOf(raw);
     if (!sent || !decorScaleOk(sent) || seen.has(sent.id)) return { error: 'bad-decor' };
     if (yard && !decorYardHighOk(sent)) return { error: 'yard-high' };
+    if (plots && !furnitureClearsFarm(sent,profile,plots)) return {error:'bad-garden-site'};
     seen.add(sent.id);
     const p = sent.item?.pv ? await provenOf(db, player, sent, mapId, buildingKey) : sent;
     if (!p) return { error: 'bad-decor' };
@@ -240,7 +244,8 @@ export async function commitDecorBatch(ctx, player, body = {}) {
     steps.push(mustChange(db));
   }
   steps.push(db.prepare('INSERT INTO decor_rev (map_id, building_key, rev) VALUES (?, ?, 0) ON CONFLICT(map_id, building_key) DO NOTHING').bind(mapId, buildingKey));
-  steps.push(db.prepare('UPDATE decor_rev SET rev = rev + 1 WHERE map_id = ? AND building_key = ? AND rev = ?').bind(mapId, buildingKey, curRev));
+  const guard = farmDecorGuard(yard && puts.length ? home : null,mapId,buildingKey);
+  steps.push(db.prepare(`UPDATE decor_rev SET rev = rev + 1 WHERE map_id = ? AND building_key = ? AND rev = ?${guard.sql}`).bind(mapId, buildingKey, curRev,...guard.binds));
   steps.push(mustChange(db));
   steps.push(db.prepare('INSERT INTO decor_batch_receipt (txn, player, map_id, building_key, rev, result, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(txn, player.id, mapId, buildingKey, curRev + 1, JSON.stringify(answer), nowS));

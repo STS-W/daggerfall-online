@@ -118,10 +118,14 @@ export function publicFarmView(savedPlots, savedPicks, now) {
   if ((!savedPlots || savedPlots === '{}') && (!savedPicks || savedPicks === '{}')) return {};
   const plots = JSON.parse(savedPlots || '{}'),
     rest = JSON.parse(savedPicks || '{}');
-  for (const [slot, bed] of Object.entries(plots))
+  for (const [slot, bed] of Object.entries(plots)) {
+    const legacyGrowing = bed.planted && bed.ready > now;
+    if (legacyGrowing) rest[slot + ':*'] = bed.ready;
     for (const [i, spot] of Object.entries(bed.spots ?? {})) {
-      if (spot.ready > now) rest[slot + ':' + i] = Math.max(rest[slot + ':' + i] ?? 0, spot.ready);
+      const key = slot + ':' + i;
+      if (spot.ready > now || legacyGrowing) rest[key] = Math.max(rest[key] ?? 0, spot.ready);
     }
+  }
   return {
     ...(savedPlots && savedPlots !== '{}' ? { plants: publicPlants(plots) } : {}),
     ...(Object.keys(rest).length ? { farmRest: rest, farmNow: now } : {}),
@@ -139,13 +143,30 @@ export function farmRects(profile) {
     );
   return yardShapes.get(id);
 }
+// Crop patterns store centimetres relative to each patch's bounds; matching patches share one pattern.
+export function clearOfFieldPlants(profile, x, z, radius) {
+  const rects = farmRects(profile);
+  return (profile?.cropPatterns ?? []).every((id, i) => {
+    const [l, t, r, b] = rects[i];
+    if (x + radius < l || z + radius < t || x - radius > r || z - radius > b) return true;
+    const points = survey.cropPatterns[id];
+    const gap = radius + SOIL_RADIUS;
+    for (let j = 0; j < points.length; j += 2)
+      if (Math.abs(x - l - points[j] / 100) < gap && Math.abs(z - t - points[j + 1] / 100) < gap) return false;
+    return true;
+  });
+}
 // Only authored crop rows can be harvested while standing on a painted path through the field.
 export const farmCropRects = (profile) =>
   profile?.cropBounds == null ? farmRects(profile) : farmRects(profile)?.slice(0, profile.cropBounds);
 export const inField = (rects, x, z, pad = 0) =>
   rects?.some(([x0, z0, x1, z1]) => x >= x0 - pad && z >= z0 - pad && x <= x1 + pad && z <= z1 + pad) ?? false;
 
-export function farmFieldsForRead(map, key) {
+export function farmFieldsForRead(map, key, stored = null) {
+  if (stored?.legacyFarmYard && Array.isArray(stored.pos)) {
+    const [x, , z] = stored.pos;
+    if (Math.max(Math.abs(x), Math.abs(z)) <= 1024) return [[x, z, x, z]];
+  }
   return Object.keys(survey.layouts).flatMap((layout) => farmRects(farmProperty(map, key, layout)) ?? []);
 }
 

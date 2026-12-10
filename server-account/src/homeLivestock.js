@@ -18,7 +18,7 @@ import { profOpenFor, trackRow, trackView, storeOf } from './professions.js';
 import { firmStatsOf } from './firmament.js';
 import { prepareRealmRecord, mustChange, recordMovedOf, dropObjects, dropIfUnnamed } from './realm.js';
 
-export async function tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner }) {
+export async function tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner, yardVersion }) {
   const { db, nowS } = ctx;
   const { character, slot, plant } = body;
   const [map, key] = ids;
@@ -47,7 +47,16 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
     )
       return { error: 'bad-stock-site' };
     (plots.stock ??= []).push({ species, offset, ...farmPose(body) });
-    steps = [update('farm_plots').bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots), mustChange(db)];
+    steps = [
+      update('farm_plots', 'AND ' + yardVersion + '=?8').bind(
+        ...ids,
+        JSON.stringify(plots),
+        home.bought_at,
+        home.farm_plots,
+        home.yard_ver,
+      ),
+      mustChange(db),
+    ];
     changeSave = (save) => (payFromSave(save, LIVESTOCK_PRICE, home.region) ? null : 'realm-gold');
     response = { plants: publicPlants(plots) };
   } else {

@@ -4,6 +4,10 @@ import { FELLED } from '../ai/cover.js';
 const nodes = new WeakMap();
 export const tagFarmCenter = (center, node) => nodes.set(center, node);
 export const farmCenter = (center) => nodes.get(center);
+export function farmDue(homes, node) {
+  const rest = homes?.get(node.bk)?.farmRest;
+  return rest?.[node.slot + ':' + node.plant] ?? rest?.[node.slot + ':*'] ?? 0;
+}
 export function registerFarmBatch(batch, centers) {
   if (farmCenter(centers[0])) batch.farmVisibility = { centers, mask: new Uint8Array(centers.length), next: 0 };
 }
@@ -17,7 +21,7 @@ export function refreshFarmSprites(batches, homes, nowS, version, renderer, onVi
     state.next = Infinity;
     state.centers.forEach((c, i) => {
       const n = farmCenter(c),
-        due = homes?.get(n.bk)?.farmRest?.[n.slot + ':' + n.plant] ?? 0;
+        due = farmDue(homes, n);
       const hidden = due > nowS ? 1 : 0;
       if (hidden) state.next = Math.min(state.next, due);
       if (hidden) FELLED.add(c);

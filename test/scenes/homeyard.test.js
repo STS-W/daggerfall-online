@@ -183,7 +183,8 @@ test('HOME-YARD the town\'s yards stand in their pixels: each home\'s pieces rea
 });
 
 test('HOME-YARD the decorator outside: the owner\'s own lot found under their feet (never another\'s, never off it); the panel is a yard\'s - no doors in its catalogue; a piece off the lot is refused and said, in the yard it is placed with `yard` on the service, paid, and stands (mutants: another\'s lot; the lot unread; the flag unsent; the door in the yard)', async () => {
-  const w = world({ own: true, pieces: [] });
+  const plants = {};
+  const w = world({ own: true, pieces: [], plants });
   w.yards.frame({ dt: 1, cam, overlayUp: false });
   await settle(); await settle();
   w.yards.frame({ dt: 1, cam, overlayUp: false });
@@ -203,6 +204,11 @@ test('HOME-YARD the decorator outside: the owner\'s own lot found under their fe
   const ghost = tool.ghost();
   assert.ok(ghost, 'the ghost stands in the yard');
   assert.equal(tool.why(), null, 'on the lot: nothing stands in its way');
+  plants.bed1 = { offset: [ghost.pos[0],ghost.pos[2]], size: 1 };
+  assert.match(tool.why(), /clear ground/);
+  assert.equal(await tool.commit(), false);
+  assert.equal(w.writes.length, 0);
+  delete plants.bed1;
   assert.equal(await tool.commit(), true, 'placed');
   const sent = w.writes.find((x) => x[0] === 'place')[1];
   assert.equal(sent.yard, true, 'the service asked with `yard`');
@@ -357,6 +363,7 @@ test('the Move control previews a planted garden at the cursor and keeps its pre
   })(w.doc.body);
   const choice = nodes.find((n) => n.getAttribute?.('aria-label') === 'Garden or livestock to move');
   assert.ok(choice);
+  nodes.find((n) => n.getAttribute?.('aria-label') === 'Soil spots in selected garden').value = '3';
   nodes
     .find((n) => n.children?.includes(choice))
     .children.find((n) => n.tag === 'button' && n.textContent === 'Move')
@@ -368,7 +375,8 @@ test('the Move control previews a planted garden at the cursor and keeps its pre
   assert.equal(await tool.commit(), true);
   assert.equal(writes[0].action, 'move-farm');
   assert.equal(writes[0].slot, 'bed1');
-  assert.deepEqual(writes[0].from, { offset: [-7, 2], yaw: 90, scale: 0.75 });
+  assert.deepEqual(writes[0].from, { offset: [-7, 2], size: 2, yaw: 90, scale: 0.75 });
+  assert.equal(writes[0].size, 3);
   assert.notDeepEqual(writes[0].offset, from.offset);
 });
 

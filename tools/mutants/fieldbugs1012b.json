@@ -83,8 +83,8 @@
   {
     "name": "YARD-LINE-the-lines-unpassed",
     "file": "src/scenes/homeYards.js",
-    "old": "foot, cur.roads, cur.lines))",
-    "new": "foot, cur.roads))",
+    "old": "foot, cur.roads, cur.lines)",
+    "new": "foot, cur.roads)",
     "tests": [
       "test/scenes/fb1012b_yardline.test.js"
     ]

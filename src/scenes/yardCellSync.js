@@ -95,7 +95,7 @@ export function createYardCellSync({
             decorYardPieceOf(
               piece,
               piece?.pos?.some((v) => Math.abs(v) > DECOR_YARD_POS_MAX)
-                ? farmFieldsForRead(mapId, yard.buildingKey)
+                ? farmFieldsForRead(mapId, yard.buildingKey, piece)
                 : null,
             ),
           )
