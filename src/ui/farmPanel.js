@@ -1,4 +1,4 @@
-import { GARDEN_SLOTS, gardenRoom, FARM_GROW_S, FARM_YIELD } from '../net/farmLaw.js';
+import { GARDEN_SLOTS, gardenRoom, FARM_GROW_S } from '../net/farmLaw.js';
 import { materialLabel } from '../systems/professions/profItems.js';
 
 const errors = {
@@ -49,20 +49,18 @@ export function openFarmPanel(doc, request, offset) {
     status = make('p', 'Reading your garden…');
   status.setAttribute('role', 'status');
   const plant = make('button', 'Plant'),
-    harvest = make('button', 'Harvest'),
     close = make('button', 'Close');
   dialog.append(
     make('h2', 'Garden'),
     label('Bed', beds),
     line,
     label('Material from Stores', seeds),
-    make('p', `Plant one unit. Harvest ${FARM_YIELD} every ${FARM_GROW_S / 86400} real days.`),
+    make('p', `Plant one unit. Pick each ripe plant in the yard. Plants regrow in ${FARM_GROW_S / 86400} real days.`),
     plant,
-    harvest,
     close,
     status,
   );
-  for (const e of [plant, harvest, close]) e.style.marginRight = '0.5em';
+  for (const e of [plant, close]) e.style.marginRight = '0.5em';
   doc.body.append(dialog);
   let state = null,
     busy = true,
@@ -72,7 +70,7 @@ export function openFarmPanel(doc, request, offset) {
     const room = !!b?.material || gardenRoom(offset, state?.beds ?? []);
     const seconds = b ? b.ready - state.now - (Date.now() - serverTime) / 1000 : 0;
     line.textContent = b?.material
-      ? `${nameOf(b.material)} · ${seconds <= 0 ? 'Ready to harvest' : `Ready in ${Math.ceil(seconds / 3600)} h`}`
+      ? `${nameOf(b.material)} · ${seconds <= 0 ? 'Established' : `Ready in ${Math.ceil(seconds / 3600)} h`}`
       : b
         ? room
           ? 'Plant here to start a small bed.'
@@ -80,7 +78,6 @@ export function openFarmPanel(doc, request, offset) {
         : '';
     plant.disabled = busy || !b || !seeds.value || !room;
     plant.textContent = b?.material ? 'Replant' : 'Plant';
-    harvest.disabled = busy || !b?.material || seconds > 0;
   };
   async function read(message = '') {
     const result = await request({ action: 'read' });
@@ -109,28 +106,21 @@ export function openFarmPanel(doc, request, offset) {
     status.textContent = e.message;
     refresh();
   }
-  async function act(action) {
+  async function plantBed() {
     if (busy) return;
     const bed = state.beds.find((b) => b.id === beds.value);
     busy = true;
     refresh();
     const r = await request({
-      action,
+      action: 'plant',
       slot: bed.id,
       revision: bed.revision,
-      ...(action === 'plant' ? { material: seeds.value } : {}),
-      ...(action === 'plant' && !bed.material ? { offset } : {}),
+      material: seeds.value,
+      ...(!bed.material ? { offset } : {}),
     });
-    await read(
-      r?.ok
-        ? action === 'plant'
-          ? 'Planted.'
-          : `Harvested ${FARM_YIELD} into your Stores.`
-        : (errors[r?.error] ?? 'The garden could not be updated.'),
-    );
+    await read(r?.ok ? 'Planted.' : (errors[r?.error] ?? 'The garden could not be updated.'));
   }
-  plant.onclick = () => act('plant').catch(failed);
-  harvest.onclick = () => act('harvest').catch(failed);
+  plant.onclick = () => plantBed().catch(failed);
   beds.onchange = refresh;
   seeds.onchange = refresh;
   close.onclick = () => dialog.close();

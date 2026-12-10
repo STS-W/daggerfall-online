@@ -35,6 +35,8 @@ import { getPref } from '../systems/uiPrefs.js';
 import { hallStepsFor } from '../net/fortLaw.js';
 import { hasSkillet } from '../systems/survival/camp.js';
 import { held, pressed } from '../ui/input.js';
+import { farmCropKind } from './farmCropHost.js';
+import { nearbyCrops } from './farmPlots.js';
 import { herbKind } from './herbHost.js';
 import { isEquipped } from '../systems/equip.js';
 import { isInLocationRect, locationWorldRect, worldCoordToMapPixel } from '../world/streamingWorld.js';
@@ -92,6 +94,13 @@ export function createProfessionsHost(host) {
       const _fishSeaT = [0, 0, 0];   // HIGH-CAST: the sea's top's translation, the fish host's waterY
       host.gatherHost = createGatherHost({
         book: profBook, hud, kinds: [herbKind({ book: profBook }), mineKind({ book: profBook, lodes: motherlodeBook, marks: marksBook }),   // PROF2b: and the Motherlodes
+          farmCropKind({ book: profBook, yard: host.cropYard, character: host.cropCharacter,
+            home: (map,key) => host.cropHomes?.homeAt(map,key), request: (map,key,body) => host.cropHomes.farm(map,key,body),
+            version: () => host.cropHomes?.farmVersion(), nearby: () => {
+              if (host.modeNow() !== 'exterior' || !walkMode || !host.cropHomes) return [];
+              const {x,y}=playerTravelPixel();
+              return nearbyCrops(built.get(`${x},${y}`),player.pos,state.pixelTranslation(x,y));
+            } }),
           treeKind({ book: profBook, renderer, flatBatchAabb, getTexture, billboardSize, uploadRecord }),   // PROF4: Logging's trees
           huntKind({ book: profBook, bodies: () => host.huntBodies(), openLoot: openHuntLoot, trophy: trophyDoor(saveSoon, madeGiven) }),   // PROF7: Hunting's bodies; HUNTERS-MARK: a Trophy Hunter's trophy
           // PROF8: Fishing's casts - the net in its water, the pixel and its ground the player stands in, the game clock's

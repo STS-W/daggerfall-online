@@ -645,6 +645,7 @@ export function createOnlineHomes({
   onWrote = null,
   onHomes = null,
 }) {
+  let farmVersion = 0;
   /** @type {Map<number, {at: number, homes: Map<number, any>}>} */
   const towns = new Map();
   /** @type {Map<number, Promise<boolean>>} */
@@ -1083,11 +1084,13 @@ export function createOnlineHomes({
     release,
     setEntry,
     setLook,
+    farmVersion: () => farmVersion,
     async farm(mapId, buildingKey, act) {
       const id = idOf(mapId);
       const r = await api.farm({ ...act, mapId: id, buildingKey, character: character() });
+      if (r?.ok && act.action === 'plant') farmVersion++;
       const row = towns.get(id)?.homes.get(buildingKey);
-      if (r?.ok && row && JSON.stringify(row.plants ?? {}) !== JSON.stringify(r.data.plants))
+      if (r?.ok && r.data.plants && row && JSON.stringify(row.plants ?? {}) !== JSON.stringify(r.data.plants))
         wrote(id, buildingKey, { ...row, plants: r.data.plants });
       return r;
     },

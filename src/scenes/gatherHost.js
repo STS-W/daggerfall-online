@@ -238,7 +238,7 @@ export function aimAt(eyePos, at, view) {
  * @property {(node: any, ctx: any) => any} plan what E does: `{ harvest, verb, rest, ready, both?, alt? }` - TOOL-USE:
  *   `ctx.tool` the template of a tool whose Use asks (the Sickle the herbs, the Basket the food), null for E
  * @property {(node: any, plan: any, ctx: any) => any} start the act: `{ act, harvest, tool, profession, label, hand?,
- *   heldByUse? }` or `{ refused: text }` - `heldByUse`, TOOL-USE: a Use started it, and the Use holds it (E's level unasked)
+ *   submit?(report), heldByUse? }` or `{ refused: text }` - `heldByUse`, TOOL-USE: a Use started it, and the Use holds it (E's level unasked)
  * @property {readonly number[]} [tools] TOOL-USE: the Foraging tools whose Use (the hotbar's, a quick slot's) at this
  *   kind's node is E there
  * @property {(node: any, ctx: any) => any[]} [rows] PROF-MENU: the node's acts as the menu's rows, each a plan with its
@@ -882,6 +882,13 @@ export function createGatherHost(deps) {
     if (a.clean) ear.say('clean', null, { of: a.act });   // PROF-SCENES: a clean finish rings - as its last blow lands
     if (a.tool) wearForagingTool(a.tool, deps.entity());   // FORAGE0 14.1: a completed act wears its tool by one
     const before = rank(a.profession);
+    if (a.submit) {
+      a.submit(report).then(
+        r => answered(a, r, before),
+        () => hud.toast('Could not confirm the harvest. Check the plant again.'),
+      );
+      return;
+    }
     book.harvest({
       node: a.node.key, kind: a.harvest, climate: a.info?.climate ?? null, region: a.info?.region ?? null, act: report,   // PROF7: a body names no ground
       ...(a.info?.jungle === true ? { jungle: true } : {}),   // AUDIT TESA II J5: the jungle's word, witnessed with the ground

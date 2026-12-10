@@ -1,0 +1,171 @@
+// Planted crops use the wild herb act. The home service owns their real-time growth cycles.
+import { FT } from '../systems/foraging/foragingLaw.js';
+import { foragingToolIn } from '../systems/foraging/foragingInstall.js';
+import { material as materialOf } from '../net/nodeLaw.js';
+import { tierOpen, TIER_RANKS, STORES_MAX } from '../net/professionLaw.js';
+import { materialLabel } from '../systems/professions/profItems.js';
+import { herbKind, PATCH_MARK } from './herbHost.js';
+
+export function farmCropKind({ book, nearby, yard, home, character, request, version, now = Date.now }) {
+  const herbs = herbKind({ book });
+  let cache = null;
+  const pending = new Set();
+  function ownerState(node) {
+    const actor = character();
+    const id = `${actor}:${node.map}:${node.bk}`;
+    const generation = version();
+    if (cache?.id !== id || cache.generation !== generation)
+      cache = {
+        id,
+        generation,
+        actor,
+        at: -Infinity,
+        loading: false,
+        beds: new Map(),
+        picks: new Map(),
+        clock: 0,
+        writes: 0,
+      };
+    const state = cache;
+    if (!state.loading && now() - state.at >= 15000) {
+      state.loading = true;
+      const writes = state.writes;
+      Promise.resolve(request(node.map, node.bk, { action: 'status' }))
+        .then((answer) => {
+          if (state.writes !== writes) return;
+          state.at = now();
+          if (!answer?.ok) {
+            state.beds.clear();
+            return;
+          }
+          state.clock = answer.data.now - now() / 1000;
+          state.beds = new Map(answer.data.beds.map((b) => [b.id, b]));
+          state.picks = new Map(
+            answer.data.picks.map((currentPlan) => [`${currentPlan.slot}:${currentPlan.plant}`, currentPlan.ready_at]),
+          );
+        })
+        .catch(() => {
+          state.at = now();
+          state.beds.clear();
+        })
+        .finally(() => {
+          state.loading = false;
+        });
+    }
+    return state;
+  }
+  function place(node) {
+    const standing = yard();
+    return standing?.mapId === node.map && standing.bk === node.bk;
+  }
+  const name = (node) => (node.bed?.material ? materialLabel(node.bed.material) : 'Planted crop');
+  function plan(node, { entity, rank, tool }) {
+    const base = { id: 'pick', harvest: 'herbs', profession: 'herbalism', verb: `Pick ${name(node)}`, ready: false };
+    if (tool === FT.Basket) return { ...base, rest: 'Baskets cannot pick planted crops' };
+    if (!node.owner) return { ...base, rest: 'Stand in your own yard' };
+    if (!node.bed?.material) return { ...base, rest: 'Checking the crop' };
+    if (pending.has(node.key)) return { ...base, rest: 'Being gathered' };
+    const left = node.due - (now() / 1000 + node.cache.clock);
+    if (left > 0) return { ...base, rest: `Growing · ${Math.ceil(left / 3600)} h left` };
+    const tier = node.tier;
+    if (!tierOpen(rank('herbalism'), tier))
+      return { ...base, rest: `Needs Herbalism ${TIER_RANKS[tier - 1]}`, needsRank: TIER_RANKS[tier - 1] };
+    if (tier > 1 && !foragingToolIn(entity, FT.Sickle)) return { ...base, rest: 'Needs a Sickle' };
+    if (book.storesWorkable(node.bed.material) >= STORES_MAX) return { ...base, rest: 'Stores full' };
+    return { ...base, ready: true, rest: `Herbalism ${rank('herbalism')}` };
+  }
+  return {
+    id: 'farm-crop',
+    professions: ['herbalism'],
+    nodesOf: () => [],
+    flatsOf: () => [],
+    gone: () => false,
+    tools: [FT.Sickle, FT.Basket],
+    nodeName: name,
+    title: herbs.title,
+    cleanNote: herbs.cleanNote,
+    where: herbs.where,
+    answered: herbs.answered,
+    plan,
+    marksLoose: true,
+    mark: (node) =>
+      node.owner && node.bed?.material && node.due <= now() / 1000 + node.cache.clock && !pending.has(node.key)
+        ? PATCH_MARK
+        : null,
+    looseNodesOf({ dungeon }) {
+      if (dungeon) return [];
+      const models = nearby();
+      if (!models.length) return [];
+      const standing = yard();
+      const parcels = new Map();
+      const found = [];
+      for (const model of models) {
+        const parcelKey = `${model.map}:${model.bk}`;
+        if (!parcels.has(parcelKey)) parcels.set(parcelKey, home(model.map, model.bk));
+        const parcel = parcels.get(parcelKey);
+        if (!parcel || parcel.hall || parcel.deed) continue;
+        if (!parcel.own || standing?.mapId !== model.map || standing.bk !== model.bk) {
+          found.push({ ...model, owner: false });
+          continue;
+        }
+        const state = ownerState(model);
+        const bed = state.beds.get(model.slot);
+        found.push({
+          ...model,
+          owner: true,
+          cache: state,
+          bed,
+          tier: materialOf(bed?.material)?.tier ?? 1,
+          due: state.picks.get(`${model.slot}:${model.plant}`) ?? bed?.ready,
+        });
+      }
+      return found;
+    },
+    start(node, chosen, ctx) {
+      const currentPlan = plan(node, ctx);
+      if (!currentPlan.ready) return { refused: currentPlan.rest };
+      if (!place(node)) return { refused: 'Stand in your own yard' };
+      const act = herbs.start(node, chosen, ctx);
+      if (act.refused) return act;
+      const actor = node.cache.actor;
+      return {
+        ...act,
+        material: node.bed.material,
+        submit: async (report) => {
+          if (
+            character() !== actor ||
+            pending.has(node.key) ||
+            !place(node) ||
+            cache !== node.cache ||
+            version() !== node.cache.generation
+          )
+            return { ok: false, error: 'farm-changed' };
+          pending.add(node.key);
+          try {
+            const answer = await request(node.map, node.bk, {
+              action: 'pick',
+              slot: node.slot,
+              plant: node.plant,
+              method: act.tool ? 'sickle' : 'hand',
+              revision: node.bed.revision,
+              ready: node.due,
+              act: report,
+            });
+            if (character() !== actor) return { elsewhere: true };
+            node.cache.writes++;
+            if (answer?.ok) {
+              node.cache.picks.set(`${node.slot}:${node.plant}`, answer.data.ready);
+              book.applyFarmPick(actor, answer.data);
+            } else node.cache.at = -Infinity;
+            return answer;
+          } catch (e) {
+            node.cache.at = -Infinity;
+            throw e;
+          } finally {
+            pending.delete(node.key);
+          }
+        },
+      };
+    },
+  };
+}

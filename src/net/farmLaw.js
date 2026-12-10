@@ -4,7 +4,7 @@ import survey from './farmProperties.json' with { type: 'json' };
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
 
 export const FARM_GROW_S = 3 * 24 * 60 * 60;
-export const FARM_YIELD = 3;
+export const FARM_YIELD = 1;
 export const GARDEN_SLOTS = ['bed1', 'bed2', 'bed3', 'bed4'];
 const plantable = new Set([
   ...Object.entries(PLANT_GROUP_TEMPLATES).flatMap(([group, ids]) => ids.map((id) => `${group}:${id}`)),
@@ -125,4 +125,12 @@ export function gardenOffsetOk(offset, profile, beds) {
       return Math.max(Math.abs(x), Math.abs(z)) <= DECOR_YARD_POS_MAX || inField(farmRects(profile), x, z);
     })
   );
+}
+
+/** Number of independently pickable models in the surveyed bed. */
+export function farmPlantCount(profile, slot) {
+  if (GARDEN_SLOTS.includes(slot)) return GARDEN_FOOT.length;
+  if (!profile) return 0;
+  const beds = [...profile.crops.map((r) => `crop${r}`), ...profile.fields.map((cell) => `field${cell}`)];
+  return profile.sizes[beds.indexOf(slot)] ?? 0;
 }

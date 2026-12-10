@@ -20,25 +20,68 @@ export function plantSignature(homes, map) {
   return JSON.stringify(planted);
 }
 
-export function blockCrops(map, homes, block, town) {
-  if (!homes?.size) return null;
+// The same pass that draws a plant records its target in pixel-local metres.
+const BUCKET = 8;
+function addTarget(index, map, bk, slot, plant, x, y, z) {
+  if (!index) return;
+  const bucket = `${Math.floor(x / BUCKET)},${Math.floor(z / BUCKET)}`;
+  if (!index.has(bucket)) index.set(bucket, []);
+  index.get(bucket).push({ map, bk, slot, plant, x, y, z, key: `crop:${map}:${bk}:${slot}:${plant}` });
+}
+
+export function nearbyCrops(entry, feet, tr) {
+  const index = entry?.cropTargets;
+  if (!index?.size || !feet || !tr) return [];
+  const x = feet[0] - tr[0],
+    z = feet[2] - tr[2],
+    bx = Math.floor(x / BUCKET),
+    bz = Math.floor(z / BUCKET);
+  const out = [];
+  for (let u = bx - 1; u <= bx + 1; u++)
+    for (let v = bz - 1; v <= bz + 1; v++) {
+      for (const n of index.get(`${u},${v}`) ?? []) {
+        if (Math.hypot(n.x - x, n.z - z) <= BUCKET)
+          out.push({ ...n, lift: 0.35, at: () => [n.x + tr[0], n.y + tr[1], n.z + tr[2]] });
+      }
+    }
+  return out;
+}
+
+export function blockCrops(map, homes, block, town, index = null) {
+  if (!index && !homes?.size) return null;
   const parcels = town ?? farmTown(map, homeClaimLayout(map));
   const cell = block.x * 8 + block.y;
   for (const [key, farm] of parcels ?? []) {
-    const home = homes.get(key);
-    if (!home?.plants || !homeDecorShownHere(home, map)) continue;
+    const home = homes?.get(key);
+    const plants = home?.plants && homeDecorShownHere(home, map) ? home.plants : {};
     const record = farm.block.endsWith('00.RMB') ? 6 : 0;
-    if (block.blockName === farm.block && makeBuildingKey(block.x, block.y, record) === key)
-      return (flat) => (flat.archive === 301 ? cropPicture(home.plants[`crop${flat.record}`]) : null);
+    if (block.blockName === farm.block && makeBuildingKey(block.x, block.y, record) === key) {
+      const count = new Map();
+      return (flat, x, y, z, n) => {
+        if (flat.archive !== 301 || (n != null && n >= block.dfBlock.rmbBlock.miscFlatObjectRecords.length))
+          return null;
+        const slot = `crop${flat.record}`,
+          plant = count.get(slot) ?? 0;
+        count.set(slot, plant + 1);
+        addTarget(index, map, key, slot, plant, x, y, z);
+        return cropPicture(plants[slot]);
+      };
+    }
     if (/^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName) && farm.fields.includes(cell)) {
-      const picture = cropPicture(home.plants[`field${cell}`]);
-      return (flat) => (flat.archive === 301 || (flat.archive === 511 && flat.record === 22) ? picture : null);
+      const slot = `field${cell}`,
+        picture = cropPicture(plants[slot]);
+      return (flat, x, y, z, n) => {
+        if (flat.archive !== 301 && !(flat.archive === 511 && flat.record === 22)) return null;
+        // The surveyed field blocks contain only crop prefabs. Their grid order survives seasonal art changes.
+        if (index) addTarget(index, map, key, slot, n - block.dfBlock.rmbBlock.miscFlatObjectRecords.length, x, y, z);
+        return picture;
+      };
     }
   }
   return null;
 }
 
-export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat) {
+export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = null) {
   for (const [key, home] of homes ?? []) {
     if (!home.plants || !homeDecorShownHere(home, map)) continue;
     const frame = frames.get(key);
@@ -50,8 +93,13 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat) {
       const lot = lotOfFrame(frame);
       if (!lot || !Array.isArray(garden.offset)) continue;
       const [x, z] = garden.offset;
-      for (const [dx, dz] of GARDEN_FOOT)
-        addFlat(pic[0], pic[1], frame.at[0] + x + dx, frame.at[1] + lot.y, frame.at[2] + z + dz);
+      for (const [plant, [dx, dz]] of GARDEN_FOOT.entries()) {
+        const px = frame.at[0] + x + dx,
+          py = frame.at[1] + lot.y,
+          pz = frame.at[2] + z + dz;
+        addFlat(pic[0], pic[1], px, py, pz);
+        addTarget(index, map, key, id, plant, px, py, pz);
+      }
     }
   }
 }

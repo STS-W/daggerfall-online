@@ -13,6 +13,7 @@ import { makeBuildingKey } from '../src/systems/talk/talkTopics.js';
 import { collectMiscFlats } from '../src/world/rmbFlats.js';
 import { layoutRmbBlock } from '../src/world/rmbLayout.js';
 import { TOWN_CROP_FIELDS } from '../src/world/townStandIns.js';
+import { sowField } from '../src/world/flatFields.js';
 import { RMB_SIDE } from '../src/world/locationLayout.js';
 import { GLOBAL_SCALE } from '../src/world/meshReader.js';
 import { homeOnlinePrice } from '../src/net/homeLaw.js';
@@ -74,6 +75,7 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
           record,
           ground,
           crops,
+          sizes: crops.map((record) => flats.filter((f) => f.record === record).length),
           at,
           rect: [Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1],
         };
@@ -98,10 +100,10 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
         const x = i % ext.width,
           y = Math.floor(i / ext.width);
         if (/1[0-3]\.RMB$/.test(name)) {
-          let rects = cache.get(name);
-          if (!rects) {
+          let fieldBlock = cache.get(name);
+          if (!fieldBlock) {
             const block = blocks.getBlockByName(name);
-            rects = layoutRmbBlock(block).models.flatMap((m) => {
+            const rects = layoutRmbBlock(block).models.flatMap((m) => {
               const field = TOWN_CROP_FIELDS[m.modelIdNum];
               if (!field) return [];
               const a = m.matrix[12],
@@ -110,9 +112,14 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
                 v = field.rangeZ / 2 + 1;
               return [[a - u, b - v, a + u, b + v]];
             });
-            cache.set(name, rects);
+            const size = block.rmbBlock.misc3dObjectRecords.reduce((sum, obj) => {
+              const spec = TOWN_CROP_FIELDS[obj.modelIdNum];
+              return sum + (spec ? sowField(spec, 504, 0, 0, 0).length : 0);
+            }, 0);
+            fieldBlock = { rects, size };
+            cache.set(name, fieldBlock);
           }
-          if (rects.length) fields.push({ x, y, rects });
+          if (fieldBlock.size) fields.push({ x, y, ...fieldBlock });
           continue;
         }
         const b = building(name);
@@ -145,6 +152,7 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
           intern({
             block: h.name,
             crops: h.crops,
+            sizes: [...h.sizes, ...h.fields.map((f) => f.size)],
             fields: h.fields.map((f) => f.x * 8 + f.y),
             shape: shapeIds.get(shapeKey),
             base,

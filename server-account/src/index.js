@@ -2093,7 +2093,7 @@ const service = {
           return no(r.error, r.error === 'no-home' ? 404 : r.error === 'vote-rate' ? 429 : r.error === 'vote-own' || r.error === 'vote-young' ? 403 : 400, origin);
         }
         if (path === '/v1/homes/farm') {
-          const r = await tendHomeFarm(hctx, who.player, body);
+          const r = await tendHomeFarm(hctx, who.player, body, env);
           return r.error ? no(r.error, r.error === 'no-home' ? 403 : 409, origin) : json(r, 200, origin);
         }
         if (path === '/v1/homes/look') {   // HOME-LOOK: how a home looks outside - its owner's character's (GUILD-YARD: a hall's, its keepers')

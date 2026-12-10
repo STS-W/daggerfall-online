@@ -448,6 +448,11 @@ export function createProfBook({ door, storage = null, character = () => null, n
 
   const book = {
     state,
+    applyFarmPick(who, data) {
+      if (state.open !== true || state.character !== who || character() !== who) return;
+      applyStore(data.store);
+      applyTrack(data.track);
+    },
     /** Who asks a station's fee back when the service refused the work its voucher paid for. @param {((v: string, rs: string) => void) | null} fn */
     setStationRefund(fn) { stationRefund = typeof fn === 'function' ? fn : null; },
     /** The character's professions, from the service - on arrival online, at the UTC day's turn, and after a character

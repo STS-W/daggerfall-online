@@ -517,6 +517,7 @@ export function createPixelBuild(host) {
     let witchFloor = null;   // WITCH1: the town's street, where the Witches' Festival's dressing stands (below)
     let homeTown = 0;        // HOME-LOOK: the town's map id, and its homes as heard at the build
     let homeLookRead = -1;   // HOME-LOOK (AUDIT): the registry's version as this build read it - refreshHomeLooks starts from it
+    const cropTargets = onlineHomes && !farView ? new Map() : null;
     /** @type {Map<number, any>|null} */
     let townHomes = null;
     const pixelHomeKeys = new Set();   // HOME-LOOK: the homes drawn out of the merge
@@ -752,7 +753,7 @@ export function createPixelBuild(host) {
             z: locLocal[2] + b.originZ + npc.z,
           });
         }
-        const cropAt = blockCrops(homeTown,townHomes,b,farms);
+        const cropAt = blockCrops(homeTown,townHomes,b,farms,cropTargets);
         for (const [n, flat] of blockFlats.entries()) {
           const lift = fabricLift(fabric, b.originX + flat.x, b.originZ + flat.z);   // AUDIT PROP-GROUND: a flat on the street its fabric lays stands on it
           // A4: every archive-201 town animal is an audio source
@@ -804,7 +805,7 @@ export function createPixelBuild(host) {
           const off = flat.archive === natureArchive || (hillSeat && isNatureArchive(flat.archive)) ? groundOffPlane(samples, avg, fx, fz) : 0;
           const hillY = hillSeat && isNatureArchive(flat.archive) ? NATURE_FLATS_Y + off - (blockY - locLocal[1]) : null;
           const fy = hillY !== null ? blockY + seatNatureFlat(hillSeat, flat.x, flat.z, hillY) : flat.archive === natureArchive ? locLocal[1] + flat.y + off : blockY + flat.y + lift;
-          const planted = cropAt?.(flat);
+          const planted = cropAt?.(flat,fx,fy,fz,n);
           if (planted) addFlat(planted[0], planted[1], fx, fy, fz);
           else addFlat(flat.archive, flat.record, fx, fy, fz, { block, n });
           // FLORA-GROUND, THE RINGS (scenes/floraSeat.js): a nature flat stood on the ground - the climate's, the plane's
@@ -1225,7 +1226,7 @@ export function createPixelBuild(host) {
     const batches = [];
     made.batches = batches;   // BUILD-FAIL1
     const forestGroups = new Map();   // PROF4: the nature groups' batches, by group - where a felled tree is sunk
-    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat);
+    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat,cropTargets);
     const coverItems = [];   // TACT1: the pixel's solid flats, pixel-local, the centres by reference (a felled tree sinks its own)
     // LPT1: the pixel's low-poly trees - the handles its far pictures stand on (held until the pixel goes), and a group a
     // batch: its handle, its centres, which of them are the terrain's own. The set is made when the pixel comes near
@@ -1505,7 +1506,7 @@ export function createPixelBuild(host) {
       locationRect,
       _seasonsGen: seasonsGen,   // SIB1: the install this pixel's flats were built under (AUDIT 61: captured at the lookups)
       homeTown, homeKeys: pixelHomeKeys, buildingKeys: pixelBuildingKeys,   // HOME-LOOK: the homes drawn on their own, and every building's key
-      _farmSignature: plantSignature(townHomes,homeTown), _lookV: homeLookRead,   // HOME-LOOK (AUDIT)
+      cropTargets, _farmSignature: plantSignature(townHomes,homeTown), _lookV: homeLookRead,   // HOME-LOOK (AUDIT)
       homeFrames: pixelHomeFrames, homeRegion: dfLocation?.regionIndex ?? 0,   // HOME-YARD: each building's frame, and the town's region (a yard's pieces are paid there)
       seatAnchors, festivalAnchors, festivalLanterns,   // SEAT1a (above); FESTIVAL-STAGE (above)
       witchHomes: witchDress?.homes ?? null, witchFloor,   // WITCH1: each home's Hearth Offering spot, and the street they stand on (scenes/witchesHost.js)

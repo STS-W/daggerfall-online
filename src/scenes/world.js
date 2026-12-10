@@ -11030,7 +11030,8 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
     },
   });
   createProfessionsHost({   // HOST-SPLIT: src/scenes/professionsHost.js
-    ownYardAt: pos => !!yards?.personalYardAt(pos),
+    ownYardAt: pos => !!yards?.personalYardAt(pos), cropYard: () => yards?.personalYardAt(),
+    cropHomes: onlineHomes, cropCharacter: () => characterIdOf(playerEntity),
     BAG_DEPOSIT_KEPT_TEXT, actKeyWord, built, cam, canvas, collider, cookFireHere, craftStation, csaRuntime,
     deepWaters, exteriorFoes, gamePaused, getTexture, heightAt, locationIndex, maps, marksBook, motherlodeBook,
     pieceKept, player, playerTravelPixel, profBook, profChoose, profMint, profMintCraft, realmSession, renderer,
