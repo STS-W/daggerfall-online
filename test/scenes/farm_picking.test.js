@@ -289,6 +289,7 @@ test(
       ['Tulaajsia', 710338930, false, 1],
       ['The Stavt Farmstead', 45462296, false, 47],
       ['The Stavt Farmstead', 45462296, true, 47],
+      ['Dermir Manor', 720740492, true, 51],
     ]) {
       const { maps, blocks } = await bootDoor({ packs, arena: false });
       const region = maps.getRegion(regionIndex);
@@ -338,6 +339,22 @@ test(
           }
         }
       }
+      if (name === 'Dermir Manor') {
+        // Eight authored prefabs span four field blocks. The first two are over 170 m from the farmhouse.
+        const ownerOf = (n) => {
+          if (n.slot === 'field0' || n.slot === 'field8') return 65793;
+          if (n.slot === 'field1') return n.plant >= 81 && n.plant < 162 ? 65797 : 65792;
+          if (n.slot.startsWith('plot10_')) return 65797;
+          return 66048;
+        };
+        assert.equal(summer.length, 1738);
+        assert.equal(new Set(summer.map((n) => n.x + ',' + n.z)).size, summer.length);
+        assert.deepEqual([...new Set(summer.map((n) => n.bk))].sort(), [65792, 65793, 65797, 66048]);
+        for (const n of summer) assert.equal(n.bk, ownerOf(n), n.key);
+        const house = town.get(66048);
+        assert.equal(farmHasSpot(house, 'field0', 0), false);
+        assert.equal(farmHasSpot(house, 'field2', 483), true);
+      }
       if (name === 'Tulaajsia') {
         const authored = layout.blocks
           .flatMap((b) => collectBlockFlats(b.dfBlock, 504))
@@ -353,11 +370,11 @@ test(
       if (name === 'Garin Manor') {
         const split = summer.filter((n) => n.slot === 'field9');
         assert.equal(split.length, 396);
-        assert.ok(split.every((n) => n.bk === (n.plant < 198 ? 256 : 131329)));
+        assert.ok(split.every((n) => n.bk === (n.plant < 198 ? 256 : 65536)));
         let i = 0;
         const clipped = targets(504, () => ++i % 3 === 0).filter((n) => n.slot === 'field9');
         assert.ok(clipped.length > 198 && clipped.length < split.length);
-        assert.ok(clipped.every((n) => n.bk === (n.plant < 198 ? 256 : 131329)));
+        assert.ok(clipped.every((n) => n.bk === (n.plant < 198 ? 256 : 65536)));
       }
       if (name === 'Caarcun Manor')
         assert.ok(

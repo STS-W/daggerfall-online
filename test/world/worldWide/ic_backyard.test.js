@@ -243,7 +243,7 @@ test('AUDIT IC-BACKYARD L2, L3: the fabric\'s ground reads what stands on it - a
 
 test('IC-BACKYARD by source: the build hands a home\'s frame its block and record, and the lot reads its yard off them (mutant: the frame\'s block dropped)', () => {
   const pb = readFileSync(new URL('../../../src/scenes/pixelBuild.js', import.meta.url), 'utf8');
-  assert.match(pb, /terraced: isFabricDoorId\(placed\.modelIdNum\), block: b\.blockName, record: placed\.recordIndex \}\);/);
+  assert.match(pb, /terraced: isFabricDoorId\(placed\.modelIdNum\), block: b\.blockName, record: placed\.recordIndex, fields: farmRects\(farms\?\.get\(homeKey\)\) \}\);/);
   const hy = readFileSync(new URL('../../../src/scenes/homeYards.js', import.meta.url), 'utf8');
   assert.match(hy, /fabricBackyardOf\(frame\.block, frame\.record\)/);
 });

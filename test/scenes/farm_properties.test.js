@@ -105,6 +105,75 @@ test('crop and livestock batches hide only picked instances and restore them on 
   ]);
 });
 
+test('harvest and regrowth switch the same field and garden instances in the renderer, movement and cover index', async () => {
+  const { tagFarmCenter, registerFarmBatch, refreshFarmSprites } = await import('../../src/scenes/farmVisibility.js');
+  const { createCoverIndex, coverProxy } = await import('../../src/ai/cover.js');
+  const { flatBodies } = await import('../../src/world/propBodies.js');
+  const { keepOffBodies } = await import('../../src/player/bodyClamp.js');
+  const centres = [
+      [0, 0, 0],
+      [3, 0, 0],
+      [6, 0, 0],
+    ],
+    size = { w: 2, h: 2 };
+  tagFarmCenter(centres[0], { bk: 6, slot: 'field8', plant: 17 });
+  tagFarmCenter(centres[1], { bk: 6, slot: 'bed1', plant: 0 });
+  const cover = createCoverIndex({ enabled: () => true });
+  const index = () => {
+    cover.remove('town');
+    cover.add('town', [...flatBodies(null, 301, 3, size, centres), ...centres.map((c) => coverProxy(c, size))]);
+  };
+  index();
+  const state = (x) => {
+    const pos = [x + 0.1, 0, 0];
+    keepOffBodies(
+      {
+        pos,
+        _prevPos: [x + 2, 0, 0],
+        height: 1.8,
+        collider: {
+          cover,
+          move: (p, dx) => {
+            p[0] += dx;
+          },
+        },
+      },
+      0.35,
+    );
+    return [pos[0] > x + 0.1, Number.isFinite(cover.hit([x, 1, -2], [0, 0, 1], 4))];
+  };
+  let batch = {};
+  registerFarmBatch(batch, centres.slice(0, 2));
+  const homes = new Map([[6, { farmRest: { 'field8:17': 20, 'bed1:0': 25 } }]]);
+  const draw = (time) =>
+    refreshFarmSprites([batch], homes, time, 1, {
+      moveBillboardBatch: (b, c) => {
+        b.shown = c.map((p) => p[1] === 0);
+      },
+    });
+  for (const [time, shown] of [
+    [10, [false, false]],
+    [20, [true, false]],
+    [25, [true, true]],
+  ]) {
+    draw(time);
+    assert.deepEqual(batch.shown, shown);
+    assert.deepEqual(
+      centres.map((c) => state(c[0])),
+      [...shown, true].map((on) => [on, on]),
+    );
+    if (time === 10) {
+      // A seasonal rebuild files the original feet again while both crops are hidden.
+      index();
+      batch = {};
+      registerFarmBatch(batch, centres.slice(0, 2));
+      draw(time);
+      assert.deepEqual(batch.shown, shown);
+      assert.deepEqual(state(0), [false, false]);
+    }
+  }
+});
+
 test('garden mounds and soil interactions use the selected size and actual terrain height', async () => {
   const { gardenMound } = await import('../../src/scenes/gardenMound.js');
   assert.ok(Math.max(...gardenMound().positions) > 0);
@@ -137,8 +206,8 @@ test('garden mounds and soil interactions use the selected size and actual terra
 
 test('a closer mill owns the field, and an equidistant farmhouse wins independently of input order', async () => {
   const { nearestFieldOwner } = await import('../../tools/farmFieldOwnership.mjs');
-  const house = { key: 16, mill: false, box: [0, 0, 4, 4] },
-    mill = { key: 1, mill: true, box: [12, 0, 16, 4] };
+  const house = { key: 16, mill: false, originX: 0, originZ: 0, rects: [[0, 0, 4, 4]] },
+    mill = { key: 1, mill: true, originX: 12, originZ: 0, rects: [[0, 0, 4, 4]] };
   for (const candidates of [
     [house, mill],
     [mill, house],

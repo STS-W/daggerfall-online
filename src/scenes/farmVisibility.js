@@ -1,4 +1,6 @@
-// Move only the affected billboard batch. The soil's interaction target stays in place.
+import { FELLED } from '../ai/cover.js';
+
+// The indexed body and cover share the original billboard centre. Soil targets keep their own coordinates.
 const nodes = new WeakMap();
 export const tagFarmCenter = (center, node) => nodes.set(center, node);
 export const farmCenter = (center) => nodes.get(center);
@@ -17,6 +19,10 @@ export function refreshFarmSprites(batches, homes, nowS, version, renderer) {
         due = homes?.get(n.bk)?.farmRest?.[n.slot + ':' + n.plant] ?? 0;
       const hidden = due > nowS ? 1 : 0;
       if (hidden) state.next = Math.min(state.next, due);
+      if (!n.species) {
+        if (hidden) FELLED.add(c);
+        else FELLED.delete(c);
+      }
       if (state.mask[i] !== hidden) {
         state.mask[i] = hidden;
         changed = true;

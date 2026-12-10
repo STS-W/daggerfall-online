@@ -1,10 +1,11 @@
-// Supplement the named farms with crop flats and field prefabs on other town blocks.
+// Assign every crop patch and prefab once, among all eligible properties in its town.
 import { collectBlockFlats } from '../src/world/rmbFlats.js';
 import { layoutRmbBlock, WINDMILL_MODEL_ID } from '../src/world/rmbLayout.js';
 import { RMB_SIDE } from '../src/world/locationLayout.js';
 import { TOWN_CROP_FIELDS } from '../src/world/townStandIns.js';
 import { sowField } from '../src/world/flatFields.js';
-import { GLOBAL_SCALE } from '../src/world/meshReader.js';
+import { dfMeshToModel, GLOBAL_SCALE } from '../src/world/meshReader.js';
+import { footRectsAt, modelFootRects } from '../src/scenes/homeYards.js';
 import { homeCandidate, homeFootprintM2 } from '../src/systems/online/onlineHomes.js';
 import { homeListedOff } from '../src/net/homeListingLaw.js';
 import { homeOnlinePrice } from '../src/net/homeLaw.js';
@@ -12,9 +13,18 @@ import { blockBuildingCount, makeBuildingKey } from '../src/systems/talk/talkTop
 import { LIVESTOCK_PRICE } from '../src/net/farmAnimals.js';
 import { cropPatches, nearestFieldOwner, mergeRanges, FARM_FIELD_MARGIN } from './farmFieldOwnership.mjs';
 
-export function surveyResidentialFields(blocks, arch, footprint) {
+export function surveyResidentialFields(blocks, arch) {
   const cache = new Map(),
-    buildings = new Map();
+    buildings = new Map(),
+    feet = new Map();
+  function footprint(m) {
+    if (!feet.has(m.modelIdNum)) {
+      const mesh = arch.getMesh(arch.getRecordIndex(m.modelIdNum));
+      const cpu = dfMeshToModel(mesh, () => ({ width: 64, height: 64 }));
+      feet.set(m.modelIdNum, modelFootRects(cpu.positions, cpu.indices));
+    }
+    return footRectsAt(feet.get(m.modelIdNum), m.matrix);
+  }
   function read(name) {
     if (cache.has(name)) return cache.get(name);
     const df = blocks.getBlockByName(name),
@@ -29,7 +39,7 @@ export function surveyResidentialFields(blocks, arch, footprint) {
         if (f.archive !== 301 || f.record < 0 || f.record >= 24) continue;
         const plant = counts.get(f.record) ?? 0;
         counts.set(f.record, plant + 1);
-        // Main farm blocks already own their misc crops. Exterior building flats follow them.
+        // Keep the existing local crop slots for a farmhouse or mill that still owns its misc crops.
         (core && i < rmb.miscFlatObjectRecords.length ? mainPlants : plants).push({ ...f, plant });
       }
       parts.push(...cropPatches(plants), ...cropPatches(mainPlants).map((p) => ({ ...p, main: true })));
@@ -64,7 +74,10 @@ export function surveyResidentialFields(blocks, arch, footprint) {
         )
           continue;
         const exterior = models.filter((m) => m.recordIndex === record);
-        const m = exterior.find((m) => m.modelIdNum !== WINDMILL_MODEL_ID && arch.getRecordIndex(m.modelIdNum) >= 0);
+        const parts = exterior.filter(
+          (m) => m.modelIdNum !== WINDMILL_MODEL_ID && arch.getRecordIndex(m.modelIdNum) >= 0,
+        );
+        const m = parts[0];
         if (!m) continue;
         const ground = homeFootprintM2(arch.getMesh(arch.getRecordIndex(m.modelIdNum))?.size, GLOBAL_SCALE);
         if (ground)
@@ -72,7 +85,7 @@ export function surveyResidentialFields(blocks, arch, footprint) {
             record,
             ground,
             at: m.recordAt,
-            box: footprint(m),
+            rects: parts.flatMap(footprint),
             mill: exterior.some((m) => m.modelIdNum === WINDMILL_MODEL_ID),
           });
       }
@@ -86,27 +99,15 @@ export function surveyResidentialFields(blocks, arch, footprint) {
       x: i % ext.width,
       y: Math.floor(i / ext.width),
     }));
-    const claimed = new Set(town.flatMap(([, id]) => profiles[id].fields));
-    const mainCrops = new Set(
-      town
-        .filter(([, id]) => profiles[id].crops.length)
-        .map(([key]) => (key === 0x1000000 ? 0 : ((key >> 16) & 255) * 8 + ((key >> 8) & 255))),
-    );
-    const fields = [];
-    for (const c of cells)
-      for (const part of read(c.name)) {
-        const cell = c.x * 8 + c.y;
-        if (part.main && mainCrops.has(cell)) continue;
-        if (part.group || !claimed.has(cell)) fields.push({ c, cell, part });
-      }
+    const fields = cells.flatMap((c) => read(c.name).map((part) => ({ c, cell: c.x * 8 + c.y, part })));
     if (!fields.length) return;
     const shift = (rect, x, z) => rect.map((v, i) => v + (i % 2 ? z : x));
     const candidates = [];
     for (const c of cells)
       for (const b of owners(c.name)) {
         const key = makeBuildingKey(c.x, c.y, b.record);
-        if (homeListedOff(map, key, undefined, layout)) continue;
-        candidates.push({ ...c, ...b, key, box: shift(b.box, c.x * RMB_SIDE, c.y * RMB_SIDE) });
+        if (!b.rects.length || homeListedOff(map, key, undefined, layout)) continue;
+        candidates.push({ ...c, ...b, key, originX: c.x * RMB_SIDE, originZ: c.y * RMB_SIDE });
       }
     if (!candidates.length) return;
     const additions = new Map();
@@ -122,8 +123,12 @@ export function surveyResidentialFields(blocks, arch, footprint) {
         if (!a.slots.has(id)) a.slots.set(id, []);
         a.slots.get(id).push([start, end]);
       };
-      if (part.group) for (const f of part.group) add('plot' + cell + '_' + f.record, f.plant, f.plant + 1);
-      else add('field' + cell, part.start, part.end);
+      if (part.group) {
+        const local =
+          part.main && c.x === h.x && c.y === h.y && (h.mill || h.record === (h.name.endsWith('00.RMB') ? 6 : 0));
+        for (const f of part.group)
+          add(local ? 'crop' + f.record : 'plot' + cell + '_' + f.record, f.plant, f.plant + 1);
+      } else add('field' + cell, part.start, part.end);
     }
     for (const [h, a] of additions) {
       const existing = town.find(([key]) => key === h.key);
@@ -140,17 +145,22 @@ export function surveyResidentialFields(blocks, arch, footprint) {
             sizes: [],
             animals: {},
           };
-      const fields = [...old.fields],
+      const crops = [],
+        fields = [],
         patches = [],
-        sizes = [...old.sizes],
-        ranges = { ...old.ranges };
-      const sorted = [...a.slots].sort(([a], [b]) => a.localeCompare(b, 'en'));
-      for (const [id, segments] of sorted) {
-        if (id.startsWith('field')) fields.push(Number(id.slice(5)));
-        else patches.push(id);
-        const spans = mergeRanges(segments);
+        sizes = [],
+        ranges = {};
+      for (const slot of a.slots.keys()) {
+        if (slot.startsWith('crop')) crops.push(Number(slot.slice(4)));
+        else if (slot.startsWith('field')) fields.push(Number(slot.slice(5)));
+        else patches.push(slot);
+      }
+      crops.sort((a, b) => a - b);
+      patches.sort();
+      for (const slot of [...crops.map((r) => 'crop' + r), ...fields.map((c) => 'field' + c), ...patches]) {
+        const spans = mergeRanges(a.slots.get(slot));
         sizes.push(spans.reduce((n, [l, r]) => n + r - l, 0));
-        if (spans.length > 1 || spans[0][0] !== 0) ranges[id] = spans;
+        if (spans.length > 1 || spans[0][0] !== 0) ranges[slot] = spans;
       }
       const price = Math.min(
         500000,
@@ -160,6 +170,7 @@ export function surveyResidentialFields(blocks, arch, footprint) {
       );
       const id = intern({
         ...old,
+        crops,
         fields,
         ...(patches.length ? { patches } : {}),
         sizes,

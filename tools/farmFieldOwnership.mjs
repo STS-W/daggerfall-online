@@ -9,10 +9,14 @@ export function nearestFieldOwner(rect, owners) {
   let best = null,
     nearest = Infinity;
   for (const owner of owners) {
-    const [l, t, r, b] = owner.box;
-    const dx = Math.max(l - x, 0, x - r),
-      dz = Math.max(t - z, 0, z - b),
-      d = dx * dx + dz * dz;
+    const localX = x - owner.originX,
+      localZ = z - owner.originZ;
+    let d = Infinity;
+    for (const [l, t, r, b] of owner.rects) {
+      const dx = Math.max(l - localX, 0, localX - r),
+        dz = Math.max(t - localZ, 0, localZ - b);
+      d = Math.min(d, dx * dx + dz * dz);
+    }
     if (
       d < nearest ||
       (d === nearest && (Number(owner.mill) < Number(best.mill) || (owner.mill === best.mill && owner.key < best.key)))

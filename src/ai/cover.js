@@ -156,8 +156,8 @@ function rayUpright(o, d, c0, r, h, lift, maxDist, endAt, holds = null, nHolds =
 }
 
 const ZERO3 = Object.freeze([0, 0, 0]);
-/** AUDIT TACT B1: the felled trees' base arrays (scenes/treeHost.js sinkFelled marks them) - a WeakSet, so the batch's own
- *  arrays carry no extra member a reader could trip on, and a tree regrown with the day is cover again. */
+/** Base arrays of felled trees and harvested crops. A hidden instance keeps its index entry
+ *  so its body and cover return together when it regrows. */
 export const FELLED = new WeakSet();
 const _lo = [0, 0, 0]; // AUDIT TACT D11: the ray in a set's frame - one scratch, not one a call
 const _holds = []; // A missile's struck points in a set's frame

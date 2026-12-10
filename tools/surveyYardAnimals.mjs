@@ -1,8 +1,8 @@
 // Associate authored town animals with the closest building footprint. A normal yard
-// keeps its six-metre margin; a farm's surveyed pens are handled by farmSurvey.
+// keeps its six-metre margin. Farmhouse pens extend the farmhouse's yard.
 import { dfMeshToModel, GLOBAL_SCALE } from '../src/world/meshReader.js';
 import { localAabb, transformedAabb } from '../src/render/frustum.js';
-import { collectBlockFlats } from '../src/world/rmbFlats.js';
+import { collectBlockFlats, collectMiscFlats } from '../src/world/rmbFlats.js';
 import { layoutRmbBlock } from '../src/world/rmbLayout.js';
 import { homeCandidate, homeFootprintM2 } from '../src/systems/online/onlineHomes.js';
 import { farmSpecies } from '../src/net/farmAnimals.js';
@@ -13,7 +13,31 @@ export function surveyYardAnimals(blocks, arch) {
     meshes = new Map();
   function survey(name) {
     const df = blocks.getBlockByName(name);
-    if (!df?.rmbBlock || /^FARM[AB]A\d\d\.RMB$/.test(name)) return [];
+    if (!df?.rmbBlock) return [];
+    if (/^FARM[AB]A0\d\.RMB$/.test(name)) {
+      const record = name.endsWith('00.RMB') ? 6 : 0;
+      const r = df.rmbBlock;
+      if (
+        !r.subRecords[record]?.interior.block3dObjectRecords.length ||
+        !homeCandidate({ ...r.fldHeader.buildingDataList[record], buildingKey: 1 })
+      )
+        return [];
+      const model = layoutRmbBlock(df).models.find((m) => m.recordIndex === record && m.modelIdNum !== 41600);
+      if (!model) return [];
+      const animals = {},
+        bounds = [];
+      const round = (v) => Math.round(v * 100) / 100;
+      for (const f of collectMiscFlats(df)) {
+        const species = farmSpecies(f.archive, f.record);
+        if (!species) continue;
+        const x = f.x - model.recordAt[0],
+          z = f.z - model.recordAt[2];
+        (animals[species] ??= []).push([round(x), round(z)]);
+        bounds.push([x - 2, z - 2, x + 2, z + 2].map(round));
+      }
+      const ground = homeFootprintM2(arch.getMesh(arch.getRecordIndex(model.modelIdNum))?.size, GLOBAL_SCALE);
+      return ground && bounds.length ? [{ block: name, record, ground, animals, bounds }] : [];
+    }
     const flats = collectBlockFlats(df, 0).filter((f) => farmSpecies(f.archive, f.record));
     if (!flats.length) return [];
     const buildings = new Map();

@@ -72,7 +72,7 @@ test('the two owners at Garin Manor can plant and harvest only their own half of
   const requests = [];
   for (const [name, buildingKey] of [
     ['Farmhand', 256],
-    ['Miller', 131329],
+    ['ManorOwner', 65536],
   ]) {
     const account = await registered(name);
     const profile = farmProperty(mapId, buildingKey, layout);
@@ -101,6 +101,41 @@ test('the two owners at Garin Manor can plant and harvest only their own half of
     assert.equal((await requests[i]({ ...pick, plant: other })).body.error, 'bad-crop');
     assert.equal((await requests[i]({ ...pick, plant: own })).body.qty, 1);
   }
+});
+
+test('Dermir Manor refuses the former owner a distant field, even with saved crops from the old boundary', async (t) => {
+  let now = T0;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const { call, env, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
+  const mapId = 720740492,
+    layout = 'beautiful-villages@1.4.2';
+  const farmer = await registered('Farmer'),
+    resident = await registered('Resident');
+  const tend = async (player, buildingKey) => {
+    const { status, character } = await seatHome(player, {
+      mapId,
+      layout,
+      buildingKey,
+      region: 51,
+      price: farmProperty(mapId, buildingKey, layout).price,
+    });
+    assert.equal(status, 200);
+    return (body) => call('/v1/homes/farm', { mapId, buildingKey, character, ...body }, player.secret);
+  };
+  const farmhouse = await tend(farmer, 66048);
+  env.DB._raw
+    .prepare('UPDATE homes SET farm_plots=? WHERE map_id=? AND building_key=?')
+    .run(
+      JSON.stringify({ field0: { spots: { 0: { material: 'food:apple', revision: 1, ready: T0 } } } }),
+      mapId,
+      66048,
+    );
+  const pick = { action: 'pick', slot: 'field0', plant: 0, revision: 1, ready: T0, method: 'hand' };
+  assert.equal((await farmhouse(pick)).body.error, 'bad-bed');
+  const manorHouse = await tend(resident, 65793);
+  now += 2 * DAY_S;
+  assert.equal((await manorHouse({ ...pick, revision: 0, ready: now })).body.qty, 1);
+  assert.equal((await farmhouse({ ...pick, slot: 'field2', revision: 0, ready: now })).body.qty, 1);
 });
 
 test('plant one carried item at the chosen spot, replace it permanently, and regrow after repeated picks', async (t) => {

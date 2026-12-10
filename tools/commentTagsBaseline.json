@@ -202,7 +202,7 @@
  "server/src/staffTeleport.js": 5,
  "server/src/yardWords.js": 2,
  "src/ai/blowShapes.js": 21,
- "src/ai/cover.js": 17,
+ "src/ai/cover.js": 16,
  "src/ai/enhancedMotor.js": 9,
  "src/ai/foeBlows.js": 13,
  "src/ai/nav/navBake.js": 3,

@@ -34,7 +34,7 @@ import { festivalBannerAnchors, festivalLanternsOf } from './seatFestival.js';
 import { flatBatchAabb, localAabb, transformedAabb } from '../render/frustum.js';
 import { floraSwayOf } from '../systems/wind/windDrive.js';
 import { gardenMound, SOIL_TEXTURE } from './gardenMound.js';
-import { tagFarmCenter, farmCenter, registerFarmBatch } from './farmVisibility.js';
+import { tagFarmCenter, farmCenter, registerFarmBatch, refreshFarmSprites } from './farmVisibility.js';
 import { blockLivestock, blockCrops, drawGardenBeds, plantSignature } from './farmPlots.js';
 import { farmTown, farmRects } from '../net/farmLaw.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
@@ -1512,6 +1512,7 @@ export function createPixelBuild(host) {
     if (!wodKept.life) wodForgetPeerSites(pkey);   // AUDIT WOD7: a fresh promote's markers are its own again
     if (key === pkey && isEnhanced() && !midRingDisabled()) stampPixelFade(terrain, px, py, host.state.current, overworldTint(maps.getClimateIndex(px, py), host.woods.getHeightMapValue(px, py)), performance.now());   // MID-RING: the stream's new pixel eases out of the middle ring's tint
     if (_building.get(key) === made) _building.delete(key);   // BUILD-FAIL1: the entry owns them from here
+    if (cropTargets?.size) refreshFarmSprites(batches, onlineHomes?.homesIn(homeTown), Math.floor(Date.now()/1000), homeLookRead, renderer);
     swap.publish(px, py, key, made, {   // IC-SWAP-BEHIND: published - behind, the old view down and this one's woken in the same step
       staticBatch,   // PERF4: the merged static models, drawn with the pixel matrix; null when the pixel has none
       // AUDIT-TO1 B2: DaggerfallTerrain.MapData.locationRect - the tile
@@ -1815,6 +1816,7 @@ export function createPixelBuild(host) {
           const i = p.batches.indexOf(b);
           if (i >= 0) p.batches.splice(i, 1);
         }
+        if (p.cropTargets?.size) refreshFarmSprites(made.batches, onlineHomes?.homesIn(p.homeTown), Math.floor(Date.now()/1000), p._lookV, renderer);
         p.batches.unshift(...made.batches);
         const forestGroups = new Map();
         for (const [k, g] of p.forest.groups) if (!sk.forest.has(k)) forestGroups.set(k, g);   // the jungle's stand as they stood
