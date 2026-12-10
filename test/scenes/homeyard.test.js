@@ -300,9 +300,9 @@ test('pasture ground grants personal yard access up to a painted road', () => {
 });
 
 test('a garden opens the furniture preview and saves the adjusted mounds only on confirmation', async () => {
-  const sent = [];
+  const sent = [], plants = {};
   const w = world({
-    pieces: [],
+    pieces: [], plants,
     realm: async (act) => { act.reserve(); return act.call({}); },
     farm: async (map, key, body) => {
       sent.push([map, key, body]);
@@ -328,12 +328,24 @@ test('a garden opens the furniture preview and saves the adjusted mounds only on
   await settle();
   assert.deepEqual(sent, []);
   w.yards.frame({ dt: 0.016, cam, overlayUp: false });
-  tool.placer().turn(90);
+  tool.placer().turn(45);
+  w.yards.frame({ dt: 0.016, cam, overlayUp: false });
+  const corner = tool.ghost();
+  // The house ends at (4, 3). A diagonal pair fits around that corner.
+  corner.pos = [4.37, 0, 3.37];
+  assert.equal(tool.why(), null);
+  corner.pos = [3.8, 0, 2.8];
+  assert.equal(tool.why(), YARD_IN_HOUSE);
+  tool.placer().turn(45);
   tool.placer().nudge(0.2, 0);
   tool.placer().rescale(true);
   w.yards.frame({ dt: 0.016, cam, overlayUp: false });
   const piece = tool.ghost();
   assert.equal(piece.scale, 1);
+  // The near end of this turned two-spot bed is 0.6 m from its centre.
+  plants.bed5 = { size: 1, offset: [piece.pos[0], piece.pos[2] + 1.79] };
+  assert.ok(tool.why());
+  plants.bed5.offset[1] = piece.pos[2] + 1.8;
   assert.equal(w.gold.n, 5000);
   assert.equal(tool.why(), null);
   assert.equal(await tool.commit(), true);

@@ -1,6 +1,6 @@
 // Each spot of a placed bed must fit on soil and leave room to walk past the objects around it.
 import { DOOR_APPROACH_M } from '../world/curatedPlacements.js';
-import { GARDEN_CLEARANCE, posedSpots, SOIL_RADIUS } from './farmLaw.js';
+import { GARDEN_CLEARANCE, GARDEN_ACCESS_CLEARANCE, meetsGardenClearance, posedSpots, SOIL_RADIUS } from './farmLaw.js';
 
 export const gardenSoilTile = (record) => [1, 2, 10, 11, 12, 51].includes(record);
 export function gardenSpotsAt(offset, pose) {
@@ -8,7 +8,7 @@ export function gardenSpotsAt(offset, pose) {
 }
 export function nearGardenRect(x, z, rect, radius = SOIL_RADIUS + GARDEN_CLEARANCE) {
   const [l, t, r, b] = rect;
-  return Math.hypot(Math.max(l - x, 0, x - r), Math.max(t - z, 0, z - b)) < radius;
+  return !meetsGardenClearance(Math.hypot(Math.max(l - x, 0, x - r), Math.max(t - z, 0, z - b)), radius);
 }
 
 // Door jambs and their outward normal define a corridor even for a rotated building.
@@ -28,7 +28,12 @@ export function gardenDoor(corners, normal) {
 export function nearGardenDoor(x, z, [cx, cz, nx, nz, halfWidth]) {
   const dx = x - cx,
     dz = z - cz;
-  return nearGardenRect(dx * nz - dz * nx, dx * nx + dz * nz, [-halfWidth, 0, halfWidth, DOOR_APPROACH_M]);
+  return nearGardenRect(
+    dx * nz - dz * nx,
+    dx * nx + dz * nz,
+    [-halfWidth, 0, halfWidth, DOOR_APPROACH_M],
+    SOIL_RADIUS + GARDEN_ACCESS_CLEARANCE,
+  );
 }
 export function gardenFitsLot(spots, bounds, turn = 0) {
   const c = Math.cos(turn),

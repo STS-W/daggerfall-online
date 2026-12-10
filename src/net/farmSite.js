@@ -8,6 +8,8 @@ import {
   farmPoseOk,
   gardenRoom,
   GARDEN_CLEARANCE,
+  GARDEN_ACCESS_CLEARANCE,
+  meetsGardenClearance,
   posedSpots,
   SOIL_RADIUS,
   gardenFoot,
@@ -41,7 +43,7 @@ function furnitureNearSpot(piece, x, z, radius) {
     return nearGardenRect((c * dx - s * dz) / scale, (s * dx + c * dz) / scale, box, radius / scale);
   }
   const [archive, record] = piece.flat ?? [];
-  return Math.hypot(dx, dz) < radius + (furnitureBounds.flats[archive]?.[record] ?? 0.5) * scale;
+  return !meetsGardenClearance(Math.hypot(dx, dz), radius + (furnitureBounds.flats[archive]?.[record] ?? 0.5) * scale);
 }
 export function furnitureClearsFarm(piece, profile, plots) {
   const [x, , z] = piece.pos,
@@ -87,8 +89,8 @@ export function farmSiteClear(offset, p, profile, plots, furniture = []) {
         !furniture.some((piece) =>
           furnitureNearSpot(piece, offset[0] + dx, offset[1] + dz, SOIL_RADIUS + GARDEN_CLEARANCE),
         ) &&
-        clearOfFieldPlants(profile, offset[0] + dx, offset[1] + dz, SOIL_RADIUS + GARDEN_CLEARANCE) &&
-        livestockRoom([offset[0] + dx, offset[1] + dz], SOIL_RADIUS + GARDEN_CLEARANCE, profile, {
+        clearOfFieldPlants(profile, offset[0] + dx, offset[1] + dz, SOIL_RADIUS + GARDEN_ACCESS_CLEARANCE) &&
+        livestockRoom([offset[0] + dx, offset[1] + dz], SOIL_RADIUS + GARDEN_ACCESS_CLEARANCE, profile, {
           stock: plots.stock,
         }),
     )

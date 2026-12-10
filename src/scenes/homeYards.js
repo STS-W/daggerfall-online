@@ -64,7 +64,7 @@ import { pickActivatableHit } from '../player/activate.js';
 import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
-import { isGardenSlot, gardenSlots, gardenBuildCost, GARDEN_CLEARANCE, farmProperty, farmPose, posedSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
+import { isGardenSlot, gardenSlots, gardenBuildCost, gardenFoot, GARDEN_CLEARANCE, GARDEN_ACCESS_CLEARANCE, meetsGardenClearance, farmProperty, farmPose, SOIL_RADIUS, inField } from '../net/farmLaw.js';
 import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
 import { walletReserve } from '../net/realm/realmGoldLaw.js';
 import { farmCenter } from './farmVisibility.js';
@@ -1300,7 +1300,7 @@ export function createHomeYards(deps) {
       Math.max(0, ...foot.map(([dx, dz]) => Math.hypot(dx, dz))) +
       FARM_ANIMALS.cattle.radius * DECOR_SCALE_MAX * Math.SQRT2;
     for (const node of nearbyCrops(entryOf(y), point, deps.translation(y.px, y.py), span)) {
-      const radius = (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1);
+      const radius = node.soilRadius ?? (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1);
       const [nx, , nz] = node.at();
       if (yardFootMeets(corners, [nx - radius, nz - radius, nx + radius, nz + radius])) return blocked();
     }
@@ -1385,16 +1385,21 @@ export function createHomeYards(deps) {
       if (cur?.yard !== yard || !home()?.own) return YARD_OFF_LOT;
       const [x, , z] = piece.pos;
       const pose = { ...spec, yaw: piece.rot[0], scale: piece.scale };
-      const lotWhy = yardWhyNot(
-        [x, lot.y, z],
-        spec.species ? lot : gardenLot,
-        others,
-        farmFootprint(pose),
-        roads,
-        lines,
-        !!spec.species,
-      );
-      if (lotWhy) return lotWhy;
+      // A rotated bed can wrap around a wall corner. Check the ground under each mound.
+      const spots = spec.species ? [[x, z]] : gardenSpotsAt([x, z], pose);
+      const foot = spec.species ? farmFootprint(pose) : gardenFoot(1);
+      for (const [sx, sz] of spots) {
+        const lotWhy = yardWhyNot(
+          [sx, lot.y, sz],
+          spec.species ? lot : gardenLot,
+          others,
+          foot,
+          roads,
+          lines,
+          !!spec.species,
+        );
+        if (lotWhy) return lotWhy;
+      }
       const saved = home().plants ?? {};
       const old = spec.slot === 'stock' ? saved.stock?.[spec.plant] : saved[spec.slot];
       if (spec.slot && (!old || !sameFarmPose(old, spec.from)))
@@ -1410,7 +1415,7 @@ export function createHomeYards(deps) {
         if (entryOf(yard)?.tilemapBytes && !parcelClear) return t('farm.checkingYard', 'Checking the yard…');
         if (parcelClear && !parcelClear([x, z], pose)) return blocked;
         const p = entryOf(yard);
-        for (const [dx, dz] of gardenSpotsAt([x, z], pose)) {
+        for (const [dx, dz] of spots) {
           const ax = yard.frame.at[0] + dx,
             az = yard.frame.at[2] + dz;
           if (
@@ -1444,14 +1449,15 @@ export function createHomeYards(deps) {
       }
       if (!farmSiteClear([x, z], pose, profile, remaining, yard.pool.list())) return blocked;
       const radius = (FARM_ANIMALS[spec.species]?.radius ?? SOIL_RADIUS) * pose.scale;
-      for (const [dx, dz] of spec.species ? [[0, 0]] : posedSpots(spec.size, pose)) {
-        const point = [origin[0] + x + dx, origin[1] + lot.y, origin[2] + z + dz];
+      for (const [sx, sz] of spots) {
+        const point = [origin[0] + sx, origin[1] + lot.y, origin[2] + sz];
         if (!spec.species) {
           point[1] = deps.farmGround?.(point[0], point[2]) ?? point[1];
           let obstructed = false;
           deps.collider?.()?.cover?.near(point, SOIL_RADIUS + GARDEN_CLEARANCE, (body, _x, y) => {
             const node = farmCenter(body.c);
-            if (node?.bk === yard.bk && node.slot === spec.slot) return;
+            // Saved beds and nearby soil targets supply the mound footprint even when a tall crop is ripe.
+            if (isGardenSlot(node?.slot)) return;
             if (y < point[1] + 0.6 && y + body.h > point[1] - 0.1) obstructed = true;
           });
           if (obstructed) return blocked;
@@ -1459,12 +1465,10 @@ export function createHomeYards(deps) {
         for (const node of nearbyCrops(entryOf(yard), point, deps.translation(yard.px, yard.py))) {
           if (node.bk === yard.bk && (node.slot === 'stock' || isGardenSlot(node.slot))) continue;
           const at = node.at();
-          if (
-            Math.hypot(point[0] - at[0], point[2] - at[2]) <
-            radius +
-              (spec.species ? 0 : GARDEN_CLEARANCE) +
-              (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1)
-          )
+          const otherRadius =
+            node.soilRadius ?? (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1);
+          const gap = spec.species ? 0 : isGardenSlot(node.slot) ? GARDEN_CLEARANCE : GARDEN_ACCESS_CLEARANCE;
+          if (!meetsGardenClearance(Math.hypot(point[0] - at[0], point[2] - at[2]), radius + gap + otherRadius))
             return blocked;
         }
       }

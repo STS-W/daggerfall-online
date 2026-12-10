@@ -3,7 +3,7 @@ import { herbPicture } from '../world/herbPicture.js';
 import { keyTemplate } from '../net/professionLaw.js';
 import { homeDecorShownHere } from '../systems/online/homeMute.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
-import { farmTown, farmHasSpot, canPlant, gardenSlots, posedSpots } from '../net/farmLaw.js';
+import { SOIL_RADIUS, farmTown, farmHasSpot, canPlant, gardenSlots, posedSpots } from '../net/farmLaw.js';
 import { homeKeyCell } from '../net/homeListingLaw.js';
 import { makeBuildingKey } from '../systems/talk/talkTopics.js';
 
@@ -176,6 +176,7 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = 
         else mound?.(px, py, pz);
         const pic = plantedPicture(home.plants, id, plant);
         const farm = addTarget(index, map, key, id, plant, px, py, pz);
+        if (farm && garden.scale != null && garden.scale !== 1) farm.soilRadius = SOIL_RADIUS * garden.scale;
         if (!pic) continue;
         if (farm) addFlat(pic[0], pic[1], px, py, pz, { farm });
         else addFlat(pic[0], pic[1], px, py, pz);

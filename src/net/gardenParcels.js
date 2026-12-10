@@ -4,7 +4,7 @@ import { BLOCK_M as RMB_SIDE } from '../world/blockHash.js';
 import { fabricBackyardOf } from '../world/imperialBackyards.js';
 import { homeKeyCell } from './homeListingLaw.js';
 import { DOOR_APPROACH_M } from '../world/curatedPlacements.js';
-import { GARDEN_CLEARANCE, SOIL_RADIUS } from './farmLaw.js';
+import { GARDEN_CLEARANCE, GARDEN_ACCESS_CLEARANCE, SOIL_RADIUS } from './farmLaw.js';
 import { gardenFitsLot, gardenOnGrid, gardenSpotsAt, nearGardenDoor, nearGardenRect } from './gardenGround.js';
 
 const cache = new Map();
@@ -96,7 +96,7 @@ export async function gardenParcel(map, key, layout) {
         if (overlaps(rect, reach)) solids.push(rect);
       }
       for (const [cx, cz, nx, nz, w] of b.doors) {
-        if (overlaps([cx + x, cz + z, cx + x, cz + z], DOOR_APPROACH_M + w + reach))
+        if (overlaps([cx + x, cz + z, cx + x, cz + z], DOOR_APPROACH_M + w + SOIL_RADIUS + GARDEN_ACCESS_CLEARANCE))
           doors.push([x + cx, z + cz, nx, nz, w]);
       }
       hard.set(cell.i + ',' + cell.j, b.hard);

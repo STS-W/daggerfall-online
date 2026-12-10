@@ -390,12 +390,14 @@ test('an animal across a block boundary keeps its owning deed, sprite position a
 test('each fixed-size garden mound must clear the deed boundary, door approach, pavement and other gardens', async () => {
   const { gardenFitsLot, nearGardenDoor, gardenOnGrid, gardenSoilTile } = await import('../../src/net/gardenGround.js');
   const { gardenParcel, gardenParcelClear } = await import('../../src/net/gardenParcels.js');
-  const { gardenRoom } = await import('../../src/net/farmLaw.js');
+  const { gardenRoom, gardenSpots } = await import('../../src/net/farmLaw.js');
   const { farmSiteClear, furnitureClearsFarm } = await import('../../src/net/farmSite.js');
   assert.equal(nearGardenDoor(0, 3, [0, 0, 0, 1, 0.7]), true);
   assert.equal(nearGardenDoor(0, -2, [0, 0, 0, 1, 0.7]), false);
   assert.equal(nearGardenDoor(3, 0, [0, 0, 1, 0, 0.7]), true);
   assert.equal(nearGardenDoor(3, 2, [0, 0, 1, 0, 0.7]), false);
+  assert.equal(nearGardenDoor(0, 4.8, [0, 0, 0, 1, 0.7]), true);
+  assert.equal(farmSiteClear([1.8, 0], { size: 1 }, null, { stock: [{ species: 'sheep', offset: [0, 0] }] }), false);
   assert.equal(gardenFitsLot([[0, 3]], [-4, -1, 4, 1], Math.PI / 2), true);
   assert.equal(
     gardenFitsLot(
@@ -418,8 +420,17 @@ test('each fixed-size garden mound must clear the deed boundary, door approach, 
   );
   for (const rec of [0, 3, 46, 47, 55]) assert.equal(gardenSoilTile(rec), false);
   const saved = { bed7: { size: 1, offset: [0, 0] } };
-  assert.equal(gardenRoom([1.35, 0], Object.values(saved), 1), false);
-  assert.equal(gardenRoom([1.37, 0], Object.values(saved), 1), true);
+  const square = gardenSpots(4);
+  const spacing = square[1][0] - square[0][0];
+  assert.equal(spacing, 1.2);
+  assert.equal(gardenRoom([spacing - 0.01, 0], Object.values(saved), 1), false);
+  assert.equal(gardenRoom([spacing, 0], Object.values(saved), 1), true);
+  const rotated = { offset: [-17, 23], size: 4, yaw: 45 };
+  const beside = (d) => [rotated.offset[0] + d * Math.SQRT1_2, rotated.offset[1] - d * Math.SQRT1_2];
+  assert.equal(gardenRoom(beside(2 * spacing), [rotated], 4, { yaw: 45 }), true);
+  assert.equal(gardenRoom(beside(2 * spacing - 0.01), [rotated], 4, { yaw: 45 }), false);
+  assert.equal(gardenRoom([1.63, 0], [{ size: 1, scale: 2, offset: [0, 0] }], 1), true);
+  assert.equal(gardenRoom([1.62, 0], [{ size: 1, scale: 2, offset: [0, 0] }], 1), false);
   const bench = { model: 41000, rot: [90, 0, 0], pos: [0, 0, 0], scale: 2 };
   assert.equal(farmSiteClear([0, 3], { size: 1 }, null, {}, [bench]), false);
   assert.equal(furnitureClearsFarm(bench, null, { bed5: { size: 1, offset: [0, 3] } }), false);
@@ -432,5 +443,9 @@ test('each fixed-size garden mound must clear the deed boundary, door approach, 
   assert.ok(gardenParcelClear(provincial, [-14, -8], { size: 4 }));
   const village = await gardenParcel(39204823, 65792, 'beautiful-villages@1.4.2');
   assert.ok(gardenParcelClear(village, [-15, -6], { size: 4 }));
+  // At the west wall of the Beautiful Villages house the mound centre is 0.77 m from the wall.
+  assert.equal(gardenParcelClear(village, [-12.07, -6.3], { size: 1 }), true);
+  assert.equal(gardenParcelClear(village, [-12.06, -6.3], { size: 1 }), false);
+  assert.equal(gardenParcelClear(village, [-11.3, -6.3], { size: 1 }), false);
   assert.equal(gardenParcelClear(village, [-146, -135], { size: 1 }), false);
 });

@@ -4,7 +4,7 @@
 
 In **Decorate**, choose one to four soil spots and select **Place garden**. Each spot costs 200 gold. Aim, nudge, rotate or snap the preview, then confirm to build. **Move** lets you reposition or rotate a garden for free. Adding spots costs 200 gold each. All mounds have a fixed scale.
 
-You can build as many gardens as fit on clear soil within the building’s original yard. Leave half a metre between mounds in separate gardens and keep doors, paving and other objects clear. Acquired fields and pastures do not provide extra building space for gardens. Player-built gardens add nothing to the yard boundary or the house price.
+You can build as many gardens as fit on clear soil within the building’s original yard. Leave about 34 cm between a mound’s edge and a wall or a neighbouring garden. This matches the spacing within a four-spot garden. Keep doorways and paving clear. Acquired fields and pastures do not provide extra building space for gardens. Player-built gardens add nothing to the yard boundary or the house price.
 
 Shrinking a garden preserves its extra plants and timers until you expand it again. **Remove garden** asks for confirmation and clears that garden’s plants and timers. Shrinking and removal return no gold. Older gardens default to four spots. Built-in plants keep their mature appearance when a home is purchased. Their first harvest becomes available after their initial growth interval.
 

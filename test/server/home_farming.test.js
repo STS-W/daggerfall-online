@@ -557,8 +557,9 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
     'bad-garden-site',
   );
   assert.equal(purse(), initialGold);
+  assert.equal((await act({ action: 'place-garden', size: 1, offset: [-10.36, -3.2] })).body.error, 'bad-garden-site');
   const sites = [
-    [-14, -8],
+    [-10.37, -3.2],
     [-14, 8],
     [-14, 12],
     [-10, -8],

@@ -13,7 +13,6 @@ export function nextGardenSlot(plots) {
   while (Object.hasOwn(plots, 'bed' + n)) n++;
   return 'bed' + n;
 }
-export const GARDEN_CLEARANCE = 0.5;
 export const GARDEN_SPOT_PRICE = 200;
 export const gardenBuildCost = (size, previousSize = 0) => Math.max(0, size - previousSize) * GARDEN_SPOT_PRICE;
 const plantable = new Set([
@@ -179,26 +178,32 @@ export function farmFieldsForRead(map, key, stored = null) {
   return Object.keys(survey.layouts).flatMap((layout) => farmRects(farmProperty(map, key, layout)) ?? []);
 }
 
+const halfSpacing = 0.6;
+export const SOIL_RADIUS = 0.43;
+// The free ground between the rims of adjacent mounds in a four-spot square.
+export const GARDEN_CLEARANCE = 2 * (halfSpacing - SOIL_RADIUS);
+export const GARDEN_ACCESS_CLEARANCE = 0.5;
+// Translated and rotated points can round to either side of a touching boundary.
+export const meetsGardenClearance = (distance, minimum) => distance >= minimum - 1e-9;
 const gardens = [
   [[0, 0]],
   [
-    [-0.6, 0],
-    [0.6, 0],
+    [-halfSpacing, 0],
+    [halfSpacing, 0],
   ],
   [
-    [-0.6, -0.5],
-    [0.6, -0.5],
-    [0, 0.6],
+    [-halfSpacing, -0.5],
+    [halfSpacing, -0.5],
+    [0, halfSpacing],
   ],
   [
-    [-0.6, -0.6],
-    [0.6, -0.6],
-    [0.6, 0.6],
-    [-0.6, 0.6],
+    [-halfSpacing, -halfSpacing],
+    [halfSpacing, -halfSpacing],
+    [halfSpacing, halfSpacing],
+    [-halfSpacing, halfSpacing],
   ],
 ];
 export const gardenSpots = (size = 4) => (Number.isInteger(size) ? (gardens[size - 1] ?? []) : []);
-export const SOIL_RADIUS = 0.43;
 export function farmPose({ yaw = 0, scale = 1 } = {}) {
   return { ...(yaw ? { yaw } : {}), ...(scale !== 1 ? { scale } : {}) };
 }
@@ -239,10 +244,11 @@ export function gardenRoom(offset, beds, size = 4, pose = {}) {
     beds.every(
       (b) =>
         !b.offset ||
-        posedSpots(b.size, b).every(
-          ([bx, bz]) =>
-            Math.hypot(offset[0] + dx - b.offset[0] - bx, offset[1] + dz - b.offset[1] - bz) >=
+        posedSpots(b.size, b).every(([bx, bz]) =>
+          meetsGardenClearance(
+            Math.hypot(offset[0] + dx - b.offset[0] - bx, offset[1] + dz - b.offset[1] - bz),
             ((pose.scale ?? 1) + (b.scale ?? 1)) * SOIL_RADIUS + GARDEN_CLEARANCE,
+          ),
         ),
     ),
   );
