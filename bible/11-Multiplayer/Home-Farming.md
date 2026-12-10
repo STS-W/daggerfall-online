@@ -4,11 +4,13 @@
 
 At an ordinary house, stand on clear ground inside your own yard and choose **Decorate → Place garden here**. This prepares four individual soil spots. Each home has room for four gardens. At a farmhouse, the built-in plants are already usable.
 
-Interact with a soil spot or choose **Replace plant** on an existing crop to open its planting container. Choose one of the plantable items in your backpack or carried Materials Bag, or drag it onto the spot. Confirm to consume one unit and close the container. Cancel leaves the item in your possession. Apples, oranges, mushrooms and both groups of plant ingredients can be planted. A planted item cannot be taken back. Replacing it discards the previous crop and starts a new 72-hour timer for that spot.
+Interact with a soil spot or choose **Replace plant** on an existing crop to open its planting container. Choose one of the plantable items in your backpack or carried Materials Bag, or drag it onto the spot. Confirm to consume one unit and close the container. Cancel leaves the item in your possession. Apples, oranges, mushrooms and both groups of plant ingredients can be planted. A planted item cannot be taken back. Replacing it discards the previous crop and starts a full growth cycle for that spot. The confirmation shows how long the new crop will take.
 
 Walk up to a ripe plant, aim at it, and use the normal gathering interaction. Pick common plants and food by hand. Higher-tier herbs use the same Herbalism rank, sickle and steady-hand action as wild herbs. Baskets cannot search planted crops. Nearby ripe plants use the herbalism marker. Looking at a growing plant shows its remaining time.
 
-Each plant yields one unit into the character's Stores and regrows independently in 72 real hours. Other plants in the bed stay ripe. A full store leaves the plant available. Picking leaves the crop in the soil for the next harvest. Replanting changes the artwork of the selected spot. Each successful pick earns 10% of the corresponding wild herb-picking XP, including clean-pick and Firmament modifiers. The character keeps fractional tenths between picks. For example, two common plants worth 15 wild XP each award 3 Herbalism XP in total.
+Growth takes **2 real days for tier 1**, **4 for tier 2**, and **6 for tier 3**. Apples, oranges, and mushrooms are tier 1. Herbs use the material’s own tier. The same interval applies after planting and after each harvest.
+
+Each plant yields one unit into the character's Stores and regrows independently. Other plants in the bed stay ripe. A full store leaves the plant available. Picking leaves the crop in the soil for the next harvest. Replanting changes the artwork of the selected spot. Each successful pick earns 10% of the corresponding wild herb-picking XP, including clean-pick and Firmament modifiers. The character keeps fractional tenths between picks. For example, two common plants worth 15 wild XP each award 3 Herbalism XP in total.
 
 ## Identifying land and crops
 
@@ -32,6 +34,6 @@ The settlement gathering rules check whether the player's feet are on their pers
 ## Build and release plan
 
 1. Regenerate the property catalog after changing classic or pack layouts. From the repository root, run `ARENA2_PATH=/path/to/arena2 node tools/farmSurvey.mjs`. The generator reads MAPS.BSA, BLOCKS.BSA, ARCH3D.BSA and the two vendored town packs. The output contains property metadata.
-2. Apply account database migrations `0237_home_farms.sql` and `0238_crop_picking.sql` in a staging environment before starting the matching account service and browser client. Existing beds keep their default crop, growth deadline and individual harvest timers. Each new planting overrides one spot.
+2. Apply account database migrations `0237_home_farms.sql` and `0238_crop_picking.sql` in a staging environment before starting the matching account service and browser client. Existing beds keep their default crop. Saved planting and harvest deadlines apply until the next harvest or replacement. Each new planting overrides one spot.
 3. Exercise a compact garden, a multi-block farm, and a lakeside yard with two accounts. Verify harvest timing, simultaneous harvests, public crop art after reloading, a full store, selling the home, and a cast from each side of the property boundary. Check both classic and enhanced layouts.
 4. Review the yield and price premium against the staging economy before promoting the matching service and client.

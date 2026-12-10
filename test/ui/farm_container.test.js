@@ -45,6 +45,7 @@ test('the soil container confirms one carried item, preserves it on cancel or re
   list.children[0].onclick();
   assert.equal(confirm.open, true);
   assert.match(message.textContent, /replaces .* permanently/i);
+  assert.match(message.textContent, /ready in 4 real days/);
   cancel.onclick();
   assert.equal(confirm.open, false);
   assert.equal(calls.length, 0);

@@ -2,7 +2,7 @@
 import { holdCursor } from '../player/pointerLock.js';
 import { plantingItems } from '../net/farmItems.js';
 import { materialLabel } from '../systems/professions/profItems.js';
-import { FARM_GROW_S } from '../net/farmLaw.js';
+import { farmGrowDays } from '../net/farmLaw.js';
 import { accountRefusalText } from '../net/accountClient.js';
 
 export function plantingContainer(doc, { pack, current, place, onPlanted }) {
@@ -60,7 +60,7 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
     if (saving || confirmation.open || done) return;
     selected = choice;
     const item = materialLabel(choice.material);
-    message.textContent = `Plant one ${item} here? ${current ? 'This replaces ' + materialLabel(current) + ' permanently. ' : ''}The item is consumed. This spot will be ready in ${FARM_GROW_S / 3600} hours.`;
+    message.textContent = `Plant one ${item} here? ${current ? 'This replaces ' + materialLabel(current) + ' permanently. ' : ''}The item is consumed. This spot will be ready in ${farmGrowDays(choice.material)} real days.`;
     confirmation.showModal();
     cancel.focus();
   }

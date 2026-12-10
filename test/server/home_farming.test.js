@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { PROF_XP_MAX } from '../../src/net/professionLaw.js';
 import { realmJoinAt, realmAt, layRecord, recordOf } from '../realmSeat.mjs';
 import { standService, T0 } from '../accountDb.mjs';
-import { farmProperty, FARM_GROW_S, farmSpot } from '../../src/net/farmLaw.js';
+import { farmProperty, farmSpot } from '../../src/net/farmLaw.js';
 
+const DAY_S = 86_400;
 const apple = { group: 'UselessItems2', templateIndex: 1608, stackCount: 3 };
 const rose = { group: 'PlantIngredients1', templateIndex: 19, stackCount: 1 };
 
@@ -74,10 +75,10 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.equal(recordOf(env, character).items[0].stackCount, 2);
   assert.equal(stores(), 5);
   assert.equal((await spot('bed1', 1)).material, null);
-  assert.equal((await spot('bed1', 0)).ready, T0 + FARM_GROW_S);
+  assert.equal((await spot('bed1', 0)).ready, T0 + 2 * DAY_S);
   assert.equal((await plant()).body.error, 'farm-changed');
-  const pick = { action: 'pick', slot: 'bed1', plant: 0, revision: 1, ready: T0 + FARM_GROW_S, method: 'hand' };
-  now += FARM_GROW_S - 1;
+  const pick = { action: 'pick', slot: 'bed1', plant: 0, revision: 1, ready: T0 + 2 * DAY_S, method: 'hand' };
+  now += 2 * DAY_S - 1;
   assert.equal((await plot(pick)).body.error, 'farm-growing');
   now++;
   assert.equal((await plot({ ...pick, method: 'basket' })).body.error, 'farm-tool');
@@ -86,8 +87,8 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.equal(stores(), 6);
   assert.equal((await spot('bed1', 0)).material, 'food:apple');
   assert.equal(recordOf(env, character).items[0].stackCount, 2);
-  assert.equal((await status()).picks[0].ready_at, now + FARM_GROW_S);
-  now += FARM_GROW_S;
+  assert.equal((await status()).picks[0].ready_at, now + 2 * DAY_S);
+  now += 2 * DAY_S;
   raw.prepare("UPDATE prof_stores SET qty=5000 WHERE material='food:apple'").run();
   assert.equal((await plot({ ...pick, ready: now })).body.error, 'stores-full');
   raw.prepare("UPDATE prof_stores SET qty=6 WHERE material='food:apple'").run();
@@ -100,14 +101,14 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.deepEqual(recordOf(env, character).bagItems, []);
   assert.equal(recordOf(env, character).items[0].stackCount, 1);
   assert.equal(stores(), 7);
-  assert.equal((await spot('bed1', 0)).ready, now + FARM_GROW_S);
+  assert.equal((await spot('bed1', 0)).ready, now + 4 * DAY_S);
   assert.equal((await status()).picks.length, 0);
   assert.deepEqual(await spot('bed1', 1), neighbor);
   assert.equal((await plot(pick)).body.error, 'farm-changed');
-  const fieldPick = { slot: 'crop3', plant: 1, revision: 0, ready: T0 + FARM_GROW_S, action: 'pick', method: 'hand' };
+  const fieldPick = { slot: 'crop3', plant: 1, revision: 0, ready: T0 + 2 * DAY_S, action: 'pick', method: 'hand' };
   assert.equal((await plot(fieldPick)).status, 200);
   assert.equal((await plant({ ...seed, slot: 'crop3' })).status, 200);
-  assert.equal((await status()).picks.find((p) => p.slot === 'crop3' && p.plant === 1).ready_at, now + FARM_GROW_S);
+  assert.equal((await status()).picks.find((p) => p.slot === 'crop3' && p.plant === 1).ready_at, now + 2 * DAY_S);
   assert.equal((await spot('crop3', 1)).revision, 0);
   const town = await call('/v1/homes/town', { mapId, character: visitor.character }, visitor.secret);
   assert.deepEqual(town.body.homes.find((h) => h.buildingKey === buildingKey).plants, {
@@ -128,6 +129,54 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.equal(fresh.body.beds.find((b) => b.id === 'bed1').material, null);
 });
 
+test('a built-in tier 2 bed matures in four days and a tier 3 replacement grows and regrows in six', async (t) => {
+  let now = T0;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const { call, env, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
+  const owner = await registered('Gardener');
+  const mapId = 20320547,
+    buildingKey = 6;
+  const { character } = await seatHome(owner, {
+    mapId,
+    buildingKey,
+    region: 17,
+    price: farmProperty(mapId, buildingKey).price,
+  });
+  const plot = (op) =>
+    call('/v1/homes/farm', { mapId, buildingKey, character, slot: 'crop5', plant: 0, ...op }, owner.secret);
+  const bed = async () => (await plot({ action: 'status' })).body.beds.find((b) => b.id === 'crop5');
+  assert.equal((await bed()).ready, T0 + 4 * DAY_S);
+
+  now += DAY_S;
+  layRecord(env, character, {
+    ...recordOf(env, character),
+    items: [{ group: 'PlantIngredients2', templateIndex: 22 }],
+  });
+  const planted = await plot({
+    action: 'plant',
+    material: 'p2:22',
+    source: 'items',
+    index: 0,
+    revision: 0,
+    realm: realmAt(env, character),
+  });
+  assert.equal(planted.status, 200);
+  const ready = now + 6 * DAY_S;
+  assert.equal(farmSpot(await bed(), 0).ready, ready);
+  env.DB._raw
+    .prepare("INSERT INTO prof_tracks(player,char_id,profession,xp,updated_at) VALUES(?,?,'herbalism',?,?)")
+    .run(owner.id, character, PROF_XP_MAX, now);
+  const pick = { action: 'pick', method: 'sickle', revision: 1, ready };
+  now = ready - 1;
+  assert.equal((await plot(pick)).body.error, 'farm-growing');
+  now++;
+  const harvest = (await plot(pick)).body;
+  assert.equal(harvest.qty, 1);
+  assert.equal(harvest.ready, now + 6 * DAY_S);
+  const { picks } = (await plot({ action: 'status' })).body;
+  assert.equal(picks.find((p) => p.slot === 'crop5' && p.plant === 0).ready_at, harvest.ready);
+});
+
 test('a higher-tier plant requires rank and sickle, pays the clean or bruised wild XP fraction and stops at the XP cap', async (t) => {
   let now = T0;
   t.mock.method(Date, 'now', () => now * 1000);
@@ -142,12 +191,12 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
   // A bed established before per-spot planting still supplies all four default crops.
   raw.prepare('UPDATE homes SET farm_plots=? WHERE map_id=? AND building_key=?').run(
     JSON.stringify({
-      bed1: { material: 'p1:19', ready: now + FARM_GROW_S, revision: 1, offset: [8, 2], planted: true, origin: 'own' },
+      bed1: { material: 'p1:19', ready: now + 3 * DAY_S, revision: 1, offset: [8, 2], planted: true, origin: 'own' },
     }),
     mapId,
     buildingKey,
   );
-  now += FARM_GROW_S;
+  now += 3 * DAY_S;
   const pick = {
     action: 'pick',
     slot: 'bed1',
@@ -173,6 +222,7 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
       .prepare("SELECT farm_xp_tenths FROM prof_tracks WHERE player=? AND char_id=? AND profession='herbalism'")
       .get(owner.id, character).farm_xp_tenths;
   const clean = (await plot(pick)).body;
+  assert.equal(clean.ready, now + 4 * DAY_S);
   assert.deepEqual([clean.qty, clean.xp, fraction()], [1, 4, 6]); // 45 wild XP + 4% = 46.
   const bruised = (await plot({ ...pick, plant: 1, act: { clean: true, bruised: true } })).body;
   assert.deepEqual([bruised.qty, bruised.xp, fraction()], [1, 3, 7]); // 31 wild XP and 6 tenths carried.

@@ -6,7 +6,7 @@ import {
   farmSpot,
   publicPlants,
   canPlant,
-  FARM_GROW_S,
+  farmGrowDays,
   FARM_YIELD,
   farmPlantCount,
 } from '../../src/net/farmLaw.js';
@@ -31,6 +31,7 @@ import {
 
 const owner = `map_id = ?1 AND building_key = ?2 AND player = ?3 AND guild_id IS NULL AND deed = 0
   AND EXISTS (SELECT 1 FROM realm_characters WHERE player = ?3 AND id = ?4 AND dead_at IS NULL AND lease IS NOT NULL)`;
+const farmReadyAt = (startS, material) => startS + farmGrowDays(material) * 86_400;
 
 export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   const { db, nowS } = ctx;
@@ -50,7 +51,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   const bed = beds.find((b) => b.id === slot);
   const stateOf = (b) => ({
     material: b.material,
-    ready: b.material ? home.bought_at + FARM_GROW_S : 0,
+    ready: b.material ? farmReadyAt(home.bought_at, b.material) : 0,
     revision: 0,
     origin: 'own',
     ...plots[b.id],
@@ -124,7 +125,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         track.xp * 10 + (row?.farm_xp_tenths ?? 0),
       );
     const args = [mapId, buildingKey, stamp];
-    const next = nowS + FARM_GROW_S;
+    const next = farmReadyAt(nowS, old.material);
     const [result] = await db.batch([
       claim,
       db
@@ -184,7 +185,12 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   );
   if ('error' in prep) return prep;
   const overrides = (plots[slot] ??= {});
-  (overrides.spots ??= {})[plant] = { material, origin, revision: old.revision + 1, ready: nowS + FARM_GROW_S };
+  (overrides.spots ??= {})[plant] = {
+    material,
+    origin,
+    revision: old.revision + 1,
+    ready: farmReadyAt(nowS, material),
+  };
   try {
     await db.batch([
       ...prep.steps,

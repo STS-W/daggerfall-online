@@ -1,9 +1,9 @@
 // @ts-check
 import { DECOR_YARD_POS_MAX } from './decorLaw.js';
 import survey from './farmProperties.json' with { type: 'json' };
+import { material as materialOf } from './nodeLaw.js';
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
 
-export const FARM_GROW_S = 3 * 24 * 60 * 60;
 export const FARM_YIELD = 1;
 export const GARDEN_SLOTS = ['bed1', 'bed2', 'bed3', 'bed4'];
 const plantable = new Set([
@@ -13,6 +13,8 @@ const plantable = new Set([
   'food:mushroom',
 ]);
 export const canPlant = (key) => plantable.has(key);
+/** Real days from planting or harvest, based on the planted material's own tier. */
+export const farmGrowDays = (key) => materialOf(key).tier * 2;
 
 // Generated country locations inherit the exterior of a named Bay template.
 let provincialTemplates;
