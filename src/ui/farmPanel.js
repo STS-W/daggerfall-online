@@ -1,136 +1,153 @@
-import { GARDEN_SLOTS, gardenRoom, FARM_GROW_S } from '../net/farmLaw.js';
+// The planting container has one deposit slot. Taking an item back is never a container action.
+import { holdCursor } from '../player/pointerLock.js';
+import { plantingItems } from '../net/farmItems.js';
 import { materialLabel } from '../systems/professions/profItems.js';
+import { FARM_GROW_S } from '../net/farmLaw.js';
+import { accountRefusalText } from '../net/accountClient.js';
 
-const errors = {
-  'bad-garden-site': 'Stand on clear ground away from other beds to start a garden.',
-  'farm-changed': 'This bed has changed. Check its current crop.',
-  'farm-growing': 'This crop is still growing.',
-  'stores-full': 'Make room for the harvest in your Stores.',
-  'stores-short': 'Deposit a plantable material in your Stores first.',
-  'no-home': 'Stand inside your own yard to tend the garden.',
-};
-const nameOf = (key) =>
-  materialLabel(key) + (key.startsWith('p1:') ? ' (northern)' : key.startsWith('p2:') ? ' (southern)' : '');
-function bedName(id) {
-  if (GARDEN_SLOTS.includes(id)) return `Garden ${GARDEN_SLOTS.indexOf(id) + 1}`;
-  if (id.startsWith('field')) {
-    const cell = Number(id.slice(5));
-    return `Field (${(cell >> 3) + 1}, ${(cell % 8) + 1})`;
-  }
-  return `Crop bed ${Number(id.slice(4)) + 1}`;
-}
-
-export function openFarmPanel(doc, request, offset) {
-  if (!doc?.body || doc.querySelector('dialog[data-home-farm]')) return;
-  const dialog = doc.createElement('dialog');
-  dialog.dataset.homeFarm = '';
-  dialog.setAttribute('aria-label', 'Tend your garden');
-  dialog.style.cssText =
-    'background:#262219;color:#f1e5c4;border:1px solid #ae9867;padding:1.25rem;max-width:min(26rem,90vw);font:inherit';
+export function plantingContainer(doc, { pack, current, place, onPlanted }) {
+  if (!doc?.body || doc.querySelector('dialog[data-home-farm]')) return null;
+  const releaseCursor = holdCursor();
   const make = (tag, text = '') => {
-    const e = doc.createElement(tag);
-    e.textContent = text;
-    return e;
+    const el = doc.createElement(tag);
+    el.textContent = text;
+    return el;
   };
-  const label = (text, control) => {
-    const e = make('label', text + ' ');
-    e.style.display = 'block';
-    e.append(control);
-    return e;
-  };
-  const option = (name, value) => {
-    const o = make('option', name);
-    o.value = value;
-    return o;
-  };
-  const beds = make('select'),
-    seeds = make('select'),
-    line = make('p'),
-    status = make('p', 'Reading your garden…');
-  status.setAttribute('role', 'status');
-  const plant = make('button', 'Plant'),
+  const dialog = make('dialog');
+  dialog.dataset.homeFarm = '';
+  dialog.setAttribute('aria-label', 'Planting soil');
+  dialog.style.cssText =
+    'background:#282419;color:#f1e5c4;border:1px solid #ad986a;padding:1rem;width:min(32rem,88vw);font:inherit';
+  const carried = make('section'),
+    soil = make('section'),
+    panes = make('div'),
+    list = make('div');
+  panes.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem';
+  list.style.cssText = 'display:grid;gap:.3rem;max-height:45vh;overflow:auto';
+  carried.append(make('h3', 'Carried items'), list);
+  soil.append(make('h3', 'Planting spot'), make('p', current ? materialLabel(current) : 'Empty soil'));
+  panes.append(carried, soil);
+  const status = make('p'),
     close = make('button', 'Close');
+  status.setAttribute('role', 'status');
   dialog.append(
-    make('h2', 'Garden'),
-    label('Bed', beds),
-    line,
-    label('Material from Stores', seeds),
-    make('p', `Plant one unit. Pick each ripe plant in the yard. Plants regrow in ${FARM_GROW_S / 86400} real days.`),
-    plant,
-    close,
+    make('h2', 'Planting soil'),
+    make('p', 'Choose a carried item or drag it onto the planting spot.'),
+    panes,
     status,
+    close,
   );
-  for (const e of [plant, close]) e.style.marginRight = '0.5em';
-  doc.body.append(dialog);
-  let state = null,
-    busy = true,
-    serverTime = 0;
-  const refresh = () => {
-    const b = state?.beds.find((b) => b.id === beds.value);
-    const room = !!b?.material || gardenRoom(offset, state?.beds ?? []);
-    const seconds = b ? b.ready - state.now - (Date.now() - serverTime) / 1000 : 0;
-    line.textContent = b?.material
-      ? `${nameOf(b.material)} · ${seconds <= 0 ? 'Established' : `Ready in ${Math.ceil(seconds / 3600)} h`}`
-      : b
-        ? room
-          ? 'Plant here to start a small bed.'
-          : 'Stand on clear ground away from other beds to plant here.'
-        : '';
-    plant.disabled = busy || !b || !seeds.value || !room;
-    plant.textContent = b?.material ? 'Replant' : 'Plant';
-  };
-  async function read(message = '') {
-    const result = await request({ action: 'read' });
-    if (!dialog.isConnected) return;
-    if (!result?.ok) throw new Error(errors[result?.error] ?? 'Could not read the garden. Close it and try again.');
-    state = result.data;
-    serverTime = Date.now();
-    const before = beds.value,
-      beforeSeed = seeds.value;
-    beds.replaceChildren(...state.beds.map((b) => option(bedName(b.id), b.id)));
-    if ([...beds.options].some((o) => o.value === before)) beds.value = before;
-    seeds.replaceChildren(...Object.entries(state.materials).map(([key, n]) => option(`${nameOf(key)} × ${n}`, key)));
-    if (Object.hasOwn(state.materials, beforeSeed)) seeds.value = beforeSeed;
-    busy = false;
-    status.textContent =
-      message ||
-      (!beds.value
-        ? 'There is no clear ground for a bed here.'
-        : !seeds.value
-          ? 'Deposit a plantable herb, fruit, or mushroom in your Stores to plant.'
-          : '');
-    refresh();
-  }
-  function failed(e) {
-    busy = true;
-    status.textContent = e.message;
-    refresh();
-  }
-  async function plantBed() {
-    if (busy) return;
-    const bed = state.beds.find((b) => b.id === beds.value);
-    busy = true;
-    refresh();
-    const r = await request({
-      action: 'plant',
-      slot: bed.id,
-      revision: bed.revision,
-      material: seeds.value,
-      ...(!bed.material ? { offset } : {}),
-    });
-    await read(r?.ok ? 'Planted.' : (errors[r?.error] ?? 'The garden could not be updated.'));
-  }
-  plant.onclick = () => plantBed().catch(failed);
-  beds.onchange = refresh;
-  seeds.onchange = refresh;
-  close.onclick = () => dialog.close();
-  dialog.onkeydown = (e) => e.stopPropagation();
-  const timer = setInterval(refresh, 1000);
-  dialog.onclose = () => {
-    clearInterval(timer);
+
+  const confirmation = make('dialog'),
+    message = make('p'),
+    cancel = make('button', 'Cancel'),
+    accept = make('button', 'Plant one');
+  confirmation.setAttribute('aria-label', 'Confirm planting');
+  confirmation.style.cssText = dialog.style.cssText;
+  confirmation.append(make('h2', 'Confirm planting'), message, cancel, accept);
+  let selected = null,
+    dragged = null,
+    saving = false,
+    done = false;
+  function dispose() {
+    if (done) return;
+    done = true;
+    confirmation.remove();
     dialog.remove();
+    releaseCursor();
+  }
+  function confirm(choice) {
+    if (saving || confirmation.open || done) return;
+    selected = choice;
+    const item = materialLabel(choice.material);
+    message.textContent = `Plant one ${item} here? ${current ? 'This replaces ' + materialLabel(current) + ' permanently. ' : ''}The item is consumed. This spot will be ready in ${FARM_GROW_S / 3600} hours.`;
+    confirmation.showModal();
+    cancel.focus();
+  }
+  function fill() {
+    list.replaceChildren();
+    const choices = plantingItems(pack());
+    for (const choice of choices) {
+      const row = make(
+        'button',
+        materialLabel(choice.material) +
+          ' × ' +
+          choice.qty +
+          ' · ' +
+          (choice.source === 'bagItems' ? 'Materials Bag' : 'Backpack'),
+      );
+      row.type = 'button';
+      row.draggable = true;
+      row.onclick = () => confirm(choice);
+      row.ondragstart = (e) => {
+        dragged = choice;
+        e.dataTransfer.setData('text/plain', choice.material);
+      };
+      row.ondragend = () => {
+        dragged = null;
+      };
+      list.append(row);
+    }
+    if (!choices.length) list.append(make('p', 'You are carrying no plantable materials.'));
+  }
+  soil.ondragover = (e) => {
+    if (dragged) e.preventDefault();
   };
-  refresh();
+  soil.ondrop = (e) => {
+    e.preventDefault();
+    if (dragged) confirm(dragged);
+    dragged = null;
+  };
+  close.onclick = () => {
+    if (!saving) dispose();
+  };
+  dialog.oncancel = (e) => {
+    e.preventDefault();
+    if (!saving) dispose();
+  };
+  cancel.onclick = () => confirmation.close();
+  confirmation.oncancel = (e) => {
+    if (saving) e.preventDefault();
+  };
+  accept.onclick = async () => {
+    if (saving || !selected) return;
+    saving = true;
+    accept.disabled = cancel.disabled = close.disabled = true;
+    let result;
+    try {
+      result = await place(selected);
+    } catch {
+      result = { ok: false, error: 'offline' };
+    }
+    if (done) return;
+    if (result?.ok) {
+      dispose();
+      onPlanted?.();
+      return;
+    }
+    saving = false;
+    accept.disabled = cancel.disabled = close.disabled = false;
+    confirmation.close();
+    if (['farm-changed', 'no-home', 'seq', 'lease', 'reload'].includes(result?.error) || result?.unknown) {
+      list.replaceChildren();
+    } else fill();
+    status.textContent = accountRefusalText(result?.error) || 'Planting failed. Check this spot again.';
+  };
+  for (const modal of [dialog, confirmation]) modal.onkeydown = (e) => e.stopPropagation();
+  doc.body.append(dialog, confirmation);
+  fill();
   dialog.showModal();
-  read().catch(failed);
+  return {
+    isChoiceWindow: true,
+    get done() {
+      return done;
+    },
+    dispose,
+    input() {},
+    tick() {},
+    click() {},
+    wheel() {},
+    hover() {},
+    draw() {},
+  };
 }

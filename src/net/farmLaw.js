@@ -83,12 +83,21 @@ export function farmBeds(profile) {
   }
   return beds;
 }
+// A bed planted by an older client supplies the defaults for its untouched spots.
+export const farmSpot = (bed, plant) => bed?.spots?.[plant] ?? bed;
 export function publicPlants(plots) {
-  return Object.fromEntries(
-    Object.entries(plots)
-      .filter(([, p]) => p.planted)
-      .map(([id, p]) => [id, p.offset ? { material: p.material, offset: p.offset } : p.material]),
-  );
+  const result = {};
+  for (const [id, bed] of Object.entries(plots)) {
+    const spots = Object.fromEntries(Object.entries(bed.spots ?? {}).map(([n, spot]) => [n, spot.material]));
+    if (bed.offset || Object.keys(spots).length) {
+      result[id] = {
+        ...(bed.planted ? { material: bed.material } : {}),
+        ...(bed.offset ? { offset: bed.offset } : {}),
+        ...(Object.keys(spots).length ? { spots } : {}),
+      };
+    } else if (bed.planted) result[id] = bed.material;
+  }
+  return result;
 }
 
 export const farmRects = (profile) => (profile ? survey.shapes[profile.shape] : null);

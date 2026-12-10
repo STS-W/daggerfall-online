@@ -3,28 +3,43 @@ import {
   gardenOffsetOk,
   GARDEN_SLOTS,
   farmBeds,
+  farmSpot,
   publicPlants,
   canPlant,
   FARM_GROW_S,
   FARM_YIELD,
   farmPlantCount,
 } from '../../src/net/farmLaw.js';
-import { STATION_ORIGINS } from '../../src/net/bagLaw.js';
+import { LOOSE_ORIGIN } from '../../src/net/bagLaw.js';
 import { STORES_MAX, tierOpen, herbXpTier, harvestXp, PROF_XP_MAX } from '../../src/net/professionLaw.js';
 import { material as materialOf } from '../../src/net/nodeLaw.js';
-import { profOpenFor, trackRow, trackView, storeOf } from './professions.js';
+import { profOpenFor, trackRow, trackView, storeOf, carriedOf, unbruisedClamp } from './professions.js';
 import { firmStatsOf } from './firmament.js';
 import { scaleXp, xpPct } from '../../src/net/firmament/firmamentLaw.js';
 import { homeMapIdOk, homeBuildingKeyOk } from '../../src/net/homeLaw.js';
-import { REALM_ID_RE } from './realm.js';
+import { takePlantingItem } from '../../src/net/farmItems.js';
+import { PATRON_COUNTER_MARK } from '../../src/net/patronLaw.js';
+import {
+  REALM_ID_RE,
+  realmActFirst,
+  prepareRealmRecord,
+  recordMovedOf,
+  mustChange,
+  dropIfUnnamed,
+  dropObjects,
+} from './realm.js';
 
 const owner = `map_id = ?1 AND building_key = ?2 AND player = ?3 AND guild_id IS NULL AND deed = 0
   AND EXISTS (SELECT 1 FROM realm_characters WHERE player = ?3 AND id = ?4 AND dead_at IS NULL AND lease IS NOT NULL)`;
 
-export async function tendHomeFarm({ db, nowS }, player, body, env, retryClaim = true) {
+export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
+  const { db, nowS } = ctx;
   const { mapId, buildingKey, character, action, slot, material, revision } = body ?? {};
   if (!homeMapIdOk(mapId) || !homeBuildingKeyOk(buildingKey) || !REALM_ID_RE.test(character))
     return { error: 'bad-home' };
+  const side = action === 'plant' ? await realmActFirst(db, player.id, character, body.realm) : null;
+  if (side?.error) return side;
+  if (action === 'plant' && !side?.at) return { error: 'realm-needed' };
   const ids = [mapId, buildingKey, player.id, character];
   const read = db.prepare(`SELECT layout, bought_at, farm_plots FROM homes WHERE ${owner}`).bind(...ids);
   const home = await read.first();
@@ -33,16 +48,13 @@ export async function tendHomeFarm({ db, nowS }, player, body, env, retryClaim =
   const beds = farmBeds(profile);
   const plots = JSON.parse(home.farm_plots);
   const bed = beds.find((b) => b.id === slot);
-  const stateOf = (b) =>
-    plots[b.id] ?? {
-      material: b.material,
-      ready: b.material ? home.bought_at + FARM_GROW_S : 0,
-      revision: 0,
-      origin: 'own',
-    };
-  const stock = db
-    .prepare('SELECT material, origin, qty FROM prof_stores WHERE player=? AND char_id=? AND qty>0 ORDER BY material')
-    .bind(player.id, character);
+  const stateOf = (b) => ({
+    material: b.material,
+    ready: b.material ? home.bought_at + FARM_GROW_S : 0,
+    revision: 0,
+    origin: 'own',
+    ...plots[b.id],
+  });
   if (action === 'status') {
     const picked = await db
       .prepare('SELECT slot,plant,ready_at FROM home_crop_picks WHERE map_id=? AND building_key=?')
@@ -50,29 +62,28 @@ export async function tendHomeFarm({ db, nowS }, player, body, env, retryClaim =
       .all();
     return { ok: true, now: nowS, beds: beds.map((b) => ({ id: b.id, ...stateOf(b) })), picks: picked.results };
   }
-  if (action === 'read') {
-    const { results } = await stock.all();
-    const materials = {};
-    for (const row of results)
-      if (canPlant(row.material)) materials[row.material] = (materials[row.material] ?? 0) + row.qty;
-    return {
-      ok: true,
-      now: nowS,
-      materials,
-      beds: beds.map((b) => ({ id: b.id, ...stateOf(b) })),
-      plants: publicPlants(plots),
-    };
+  if (action === 'place-garden') {
+    const empty = GARDEN_SLOTS.find((id) => !plots[id]?.offset);
+    if (!empty) return { error: 'garden-full' };
+    if (!gardenOffsetOk(body.offset, profile, Object.values(plots))) return { error: 'bad-garden-site' };
+    plots[empty] = { offset: body.offset };
+    const result = await db
+      .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
+      .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots)
+      .run();
+    return result.meta.changes ? { ok: true, plants: publicPlants(plots) } : { error: 'farm-changed' };
   }
   if (!bed || !['plant', 'pick'].includes(action)) return { error: 'bad-bed' };
-  const old = stateOf(bed);
+  const plant = body.plant;
+  if (!Number.isSafeInteger(plant) || plant < 0 || plant >= farmPlantCount(profile, slot)) return { error: 'bad-crop' };
+  if (GARDEN_SLOTS.includes(slot) && !plots[slot]?.offset) return { error: 'bad-garden-site' };
+  const old = farmSpot(stateOf(bed), plant);
   if (revision !== old.revision) return { error: 'farm-changed' };
   const stamp = crypto.randomUUID();
   const wrote = 'EXISTS (SELECT 1 FROM homes WHERE map_id=?1 AND building_key=?2 AND farm_write=?3)';
   if (action === 'pick') {
     if (!profOpenFor(player, env)) return { error: 'prof-closed' };
-    const { plant, ready, method, act } = body;
-    if (!Number.isSafeInteger(plant) || plant < 0 || plant >= farmPlantCount(profile, slot))
-      return { error: 'bad-crop' };
+    const { ready, method, act } = body;
     const crop = canPlant(old.material) && materialOf(old.material);
     if (!crop) return { error: 'bad-crop' };
     if (method !== (crop.tier === 1 ? 'hand' : 'sickle')) return { error: 'farm-tool' };
@@ -136,13 +147,14 @@ export async function tendHomeFarm({ db, nowS }, player, body, env, retryClaim =
         .bind(...args, player.id, character, track.xp + xp, credit % 10, nowS),
     ]);
     if (!result.meta.changes) {
-      const held = (await stock.all()).results
-        .filter((r) => r.material === old.material)
-        .reduce((sum, r) => sum + r.qty, 0);
+      const { qty: held } = await db
+        .prepare('SELECT COALESCE(SUM(qty),0) AS qty FROM prof_stores WHERE player=? AND char_id=? AND material=?')
+        .bind(player.id, character, old.material)
+        .first();
       if (held + FARM_YIELD > STORES_MAX) return { error: 'stores-full' };
       // A concurrent pick of a different plant can advance the Herbalism track. Recalculate the award
       // once against that track. The original plant revision and ready time still have to match.
-      if (retryClaim) return tendHomeFarm({ db, nowS }, player, body, env, false);
+      if (retryClaim) return tendHomeFarm(ctx, player, body, env, false);
       return { error: 'farm-changed' };
     }
     return {
@@ -155,44 +167,55 @@ export async function tendHomeFarm({ db, nowS }, player, body, env, retryClaim =
       store: await storeOf(db, player.id, character, old.material),
     };
   }
-  if (!canPlant(material)) return { error: 'bad-crop' };
-  let offset = old.offset;
-  if (!old.material && GARDEN_SLOTS.includes(slot)) {
-    if (!gardenOffsetOk(body.offset, profile, Object.values(plots))) return { error: 'bad-garden-site' };
-    offset = body.offset;
+  if (!canPlant(material) || (body.qty != null && body.qty !== 1)) return { error: 'bad-crop' };
+  const counted = await carriedOf(db, player.id, character, material);
+  let origin = LOOSE_ORIGIN;
+  const prep = await prepareRealmRecord(
+    ctx,
+    player.id,
+    side.at,
+    (save) => {
+      const item = save?.[body.source]?.[body.index];
+      if (!takePlantingItem(save, body)) return 'farm-item-gone';
+      if (!item[PATRON_COUNTER_MARK]) origin = ['gold', 'bought', 'own'].find((o) => counted[o] > 0) ?? LOOSE_ORIGIN;
+      return null;
+    },
+    { outbound: true },
+  );
+  if ('error' in prep) return prep;
+  const overrides = (plots[slot] ??= {});
+  (overrides.spots ??= {})[plant] = { material, origin, revision: old.revision + 1, ready: nowS + FARM_GROW_S };
+  try {
+    await db.batch([
+      ...prep.steps,
+      db
+        .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
+        .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots),
+      mustChange(db),
+      db
+        .prepare('DELETE FROM home_crop_picks WHERE map_id=? AND building_key=? AND slot=? AND plant=?')
+        .bind(mapId, buildingKey, slot, plant),
+      ...(origin === LOOSE_ORIGIN
+        ? []
+        : [
+            db
+              .prepare(
+                'UPDATE prof_carried SET qty=qty-1 WHERE player=? AND char_id=? AND material=? AND origin=? AND qty>0',
+              )
+              .bind(player.id, character, material, origin),
+            mustChange(db),
+            unbruisedClamp(db, { player: player.id, character, materialSql: '?3', guard: '1', binds: [material] }),
+          ]),
+    ]);
+  } catch {
+    await dropIfUnnamed(db, ctx.bucket, player.id, character, prep.key);
+    return (await recordMovedOf(db, player.id, side.at)) ?? { error: 'farm-changed' };
   }
-  const rows = (await stock.all()).results;
-  const origin = STATION_ORIGINS.find((o) => rows.some((r) => r.material === material && r.origin === o));
-  if (!origin) return { error: 'stores-short' };
-  plots[slot] = {
-    material,
-    ready: nowS + FARM_GROW_S,
-    revision: old.revision + 1,
-    ...(offset ? { offset } : {}),
-    planted: true,
-    origin,
+  await dropObjects(ctx.bucket, [prep.prev]);
+  return {
+    ok: true,
+    plants: publicPlants(plots),
+    carried: await carriedOf(db, player.id, character, material),
+    realm: { seq: prep.seq },
   };
-  const update = db
-    .prepare(
-      `UPDATE homes SET farm_plots=?5,farm_write=?6 WHERE ${owner} AND farm_plots=?7 AND bought_at=?8
-    AND EXISTS (SELECT 1 FROM prof_stores WHERE player=?3 AND char_id=?4 AND material=?9 AND origin=?10 AND qty>0)`,
-    )
-    .bind(...ids, JSON.stringify(plots), stamp, home.farm_plots, home.bought_at, material, origin);
-  const [result] = await db.batch([
-    update,
-    db
-      .prepare(
-        `UPDATE prof_stores SET qty=qty-1 WHERE player=?4 AND char_id=?5 AND material=?6 AND origin=?7 AND ${wrote}`,
-      )
-      .bind(mapId, buildingKey, stamp, player.id, character, material, origin),
-    db
-      .prepare(`DELETE FROM home_crop_picks WHERE map_id=?1 AND building_key=?2 AND slot=?4 AND ${wrote}`)
-      .bind(mapId, buildingKey, stamp, slot),
-  ]);
-  if (!result.meta.changes) {
-    const current = await read.first();
-    if (!current) return { error: 'no-home' };
-    return { error: current.farm_plots !== home.farm_plots ? 'farm-changed' : 'stores-short' };
-  }
-  return { ok: true, now: nowS, plants: publicPlants(plots) };
 }

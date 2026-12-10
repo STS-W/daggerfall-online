@@ -35,6 +35,7 @@ import { getPref } from '../systems/uiPrefs.js';
 import { hallStepsFor } from '../net/fortLaw.js';
 import { hasSkillet } from '../systems/survival/camp.js';
 import { held, pressed } from '../ui/input.js';
+import { plantingContainer } from '../ui/farmPanel.js';
 import { farmCropKind } from './farmCropHost.js';
 import { nearbyCrops } from './farmPlots.js';
 import { herbKind } from './herbHost.js';
@@ -95,6 +96,10 @@ export function createProfessionsHost(host) {
       host.gatherHost = createGatherHost({
         book: profBook, hud, kinds: [herbKind({ book: profBook }), mineKind({ book: profBook, lodes: motherlodeBook, marks: marksBook }),   // PROF2b: and the Motherlodes
           farmCropKind({ book: profBook, yard: host.cropYard, character: host.cropCharacter,
+            planting: host.cropAct && {act:host.cropAct,open:options=>{
+              const window=plantingContainer(document,{...options,onPlanted:()=>townTalk.say('Planted.')});
+              if (window) townTalk.showOverlay(window);
+            }},
             home: (map,key) => host.cropHomes?.homeAt(map,key), request: (map,key,body) => host.cropHomes.farm(map,key,body),
             version: () => host.cropHomes?.farmVersion(), nearby: () => {
               if (host.modeNow() !== 'exterior' || !walkMode || !host.cropHomes) return [];

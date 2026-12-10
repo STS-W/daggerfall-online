@@ -1088,7 +1088,7 @@ export function createOnlineHomes({
     async farm(mapId, buildingKey, act) {
       const id = idOf(mapId);
       const r = await api.farm({ ...act, mapId: id, buildingKey, character: character() });
-      if (r?.ok && act.action === 'plant') farmVersion++;
+      if (r?.ok && (act.action === 'plant' || act.action === 'place-garden')) farmVersion++;
       const row = towns.get(id)?.homes.get(buildingKey);
       if (r?.ok && r.data.plants && row && JSON.stringify(row.plants ?? {}) !== JSON.stringify(r.data.plants))
         wrote(id, buildingKey, { ...row, plants: r.data.plants });

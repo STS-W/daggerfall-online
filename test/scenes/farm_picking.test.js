@@ -103,7 +103,7 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
     askPixels: async () => [],
     taken: () => false,
     counting: () => false,
-    applyFarmPick: (actor, d) => awards.push(d),
+    applyFarmResult: (actor, d) => awards.push(d),
     harvest: () => assert.fail('wild harvest called'),
   };
   const kind = farmCropKind({

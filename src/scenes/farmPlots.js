@@ -13,6 +13,11 @@ export function cropPicture(material) {
   return herb ? [herb.worldTextureArchive, herb.worldTextureRecord] : null;
 }
 
+function plantedPicture(plants, slot, plant) {
+  const bed = plants[slot];
+  return cropPicture(typeof bed === 'string' ? bed : (bed?.spots?.[plant] ?? bed?.material));
+}
+
 export function plantSignature(homes, map) {
   const planted = [];
   for (const [key, h] of homes ?? [])
@@ -64,17 +69,17 @@ export function blockCrops(map, homes, block, town, index = null) {
           plant = count.get(slot) ?? 0;
         count.set(slot, plant + 1);
         addTarget(index, map, key, slot, plant, x, y, z);
-        return cropPicture(plants[slot]);
+        return plantedPicture(plants, slot, plant);
       };
     }
     if (/^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName) && farm.fields.includes(cell)) {
-      const slot = `field${cell}`,
-        picture = cropPicture(plants[slot]);
+      const slot = `field${cell}`;
       return (flat, x, y, z, n) => {
         if (flat.archive !== 301 && !(flat.archive === 511 && flat.record === 22)) return null;
         // The surveyed field blocks contain only crop prefabs. Their grid order survives seasonal art changes.
-        if (index) addTarget(index, map, key, slot, n - block.dfBlock.rmbBlock.miscFlatObjectRecords.length, x, y, z);
-        return picture;
+        const plant = n == null ? null : n - block.dfBlock.rmbBlock.miscFlatObjectRecords.length;
+        if (plant != null) addTarget(index, map, key, slot, plant, x, y, z);
+        return plantedPicture(plants, slot, plant);
       };
     }
   }
@@ -88,8 +93,7 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = 
     if (!frame) continue;
     for (const id of GARDEN_SLOTS) {
       const garden = home.plants[id];
-      const pic = cropPicture(garden?.material);
-      if (!pic) continue;
+      if (!garden?.offset) continue;
       const lot = lotOfFrame(frame);
       if (!lot || !Array.isArray(garden.offset)) continue;
       const [x, z] = garden.offset;
@@ -97,6 +101,7 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = 
         const px = frame.at[0] + x + dx,
           py = frame.at[1] + lot.y,
           pz = frame.at[2] + z + dz;
+        const pic = plantedPicture(home.plants, id, plant) ?? [511, 22]; // Daggerfall’s field stubble marks prepared soil.
         addFlat(pic[0], pic[1], px, py, pz);
         addTarget(index, map, key, id, plant, px, py, pz);
       }

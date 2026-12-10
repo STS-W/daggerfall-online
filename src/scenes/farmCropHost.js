@@ -1,4 +1,6 @@
 // Planted crops use the wild herb act. The home service owns their real-time growth cycles.
+import { farmSpot } from '../net/farmLaw.js';
+import { plantingMaterial, takePlantingItem } from '../net/farmItems.js';
 import { FT } from '../systems/foraging/foragingLaw.js';
 import { foragingToolIn } from '../systems/foraging/foragingInstall.js';
 import { material as materialOf } from '../net/nodeLaw.js';
@@ -6,7 +8,17 @@ import { tierOpen, TIER_RANKS, STORES_MAX } from '../net/professionLaw.js';
 import { materialLabel } from '../systems/professions/profItems.js';
 import { herbKind, PATCH_MARK } from './herbHost.js';
 
-export function farmCropKind({ book, nearby, yard, home, character, request, version, now = Date.now }) {
+export function farmCropKind({
+  book,
+  nearby,
+  yard,
+  home,
+  character,
+  request,
+  version,
+  planting = null,
+  now = Date.now,
+}) {
   const herbs = herbKind({ book });
   let cache = null;
   const pending = new Set();
@@ -58,12 +70,13 @@ export function farmCropKind({ book, nearby, yard, home, character, request, ver
     const standing = yard();
     return standing?.mapId === node.map && standing.bk === node.bk;
   }
-  const name = (node) => (node.bed?.material ? materialLabel(node.bed.material) : 'Planted crop');
+  const name = (node) => (node.bed?.material ? materialLabel(node.bed.material) : 'Planting soil');
   function plan(node, { entity, rank, tool }) {
     const base = { id: 'pick', harvest: 'herbs', profession: 'herbalism', verb: `Pick ${name(node)}`, ready: false };
     if (tool === FT.Basket) return { ...base, rest: 'Baskets cannot pick planted crops' };
     if (!node.owner) return { ...base, rest: 'Stand in your own yard' };
-    if (!node.bed?.material) return { ...base, rest: 'Checking the crop' };
+    if (!node.bed) return { ...base, rest: 'Checking the crop' };
+    if (!node.bed.material) return { ...base, verb: 'Empty soil', rest: 'Ready for planting' };
     if (pending.has(node.key)) return { ...base, rest: 'Being gathered' };
     const left = node.due - (now() / 1000 + node.cache.clock);
     if (left > 0) return { ...base, rest: `Growing · ${Math.ceil(left / 3600)} h left` };
@@ -73,6 +86,45 @@ export function farmCropKind({ book, nearby, yard, home, character, request, ver
     if (tier > 1 && !foragingToolIn(entity, FT.Sickle)) return { ...base, rest: 'Needs a Sickle' };
     if (book.storesWorkable(node.bed.material) >= STORES_MAX) return { ...base, rest: 'Stores full' };
     return { ...base, ready: true, rest: `Herbalism ${rank('herbalism')}` };
+  }
+  function openSoil(node, entity) {
+    const actor = character(),
+      revision = node.bed.revision;
+    const here = () =>
+      place(node) &&
+      character() === actor &&
+      home(node.map, node.bk)?.own &&
+      cache === node.cache &&
+      version() === node.cache.generation;
+    if (!here()) return;
+    planting.open({
+      pack: () => entity,
+      current: node.bed.material,
+      place: async (choice) => {
+        if (!here()) return { ok: false, error: 'farm-changed' };
+        const { source, index, item, material } = choice;
+        if (entity[source]?.[index] !== item || plantingMaterial(item) !== material)
+          return { ok: false, error: 'farm-item-gone' };
+        const result = await planting.act({
+          reserve: () => takePlantingItem(entity, choice),
+          call: (realm) =>
+            request(node.map, node.bk, {
+              action: 'plant',
+              slot: node.slot,
+              plant: node.plant,
+              revision,
+              source,
+              index,
+              material,
+              realm,
+            }),
+          needsAnswer: true,
+        });
+        if (result?.ok && character() === actor) book.applyFarmResult(actor, result.data);
+        if (!result?.ok) node.cache.at = -Infinity;
+        return result;
+      },
+    });
   }
   return {
     id: 'farm-crop',
@@ -87,6 +139,17 @@ export function farmCropKind({ book, nearby, yard, home, character, request, ver
     where: herbs.where,
     answered: herbs.answered,
     plan,
+    rows(node, ctx) {
+      const pick = plan(node, ctx);
+      if (!planting || !node.owner || !node.bed) return [pick];
+      const sow = {
+        id: 'plant',
+        profession: 'herbalism',
+        verb: node.bed.material ? 'Replace plant' : 'Plant an item',
+        open: () => openSoil(node, ctx.entity),
+      };
+      return node.bed.material ? [pick, sow] : [sow];
+    },
     marksLoose: true,
     mark: (node) =>
       node.owner && node.bed?.material && node.due <= now() / 1000 + node.cache.clock && !pending.has(node.key)
@@ -109,7 +172,7 @@ export function farmCropKind({ book, nearby, yard, home, character, request, ver
           continue;
         }
         const state = ownerState(model);
-        const bed = state.beds.get(model.slot);
+        const bed = farmSpot(state.beds.get(model.slot), model.plant);
         found.push({
           ...model,
           owner: true,
@@ -155,7 +218,7 @@ export function farmCropKind({ book, nearby, yard, home, character, request, ver
             node.cache.writes++;
             if (answer?.ok) {
               node.cache.picks.set(`${node.slot}:${node.plant}`, answer.data.ready);
-              book.applyFarmPick(actor, answer.data);
+              book.applyFarmResult(actor, answer.data);
             } else node.cache.at = -Infinity;
             return answer;
           } catch (e) {

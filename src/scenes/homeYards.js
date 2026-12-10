@@ -65,7 +65,6 @@ import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
 import { GARDEN_FOOT, inField } from '../net/farmLaw.js';
-import { openFarmPanel } from '../ui/farmPanel.js';
 import { DECOR_YARD_CAP, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
 import { homeLookRecords } from '../world/homeLook.js';   // HOME-LOOK (AUDIT): the styles a roof's or a door's family holds
 import { onPathTile } from '../player/exteriorSurface.js';   // FB1001 ROAD-LOT: PlayerMotor.OnPathTile - Daggerfall's own road tiles
@@ -1305,9 +1304,10 @@ export function createHomeYards(deps) {
       const feet = deps.feet?.(), origin = originOf(yard);
       const offset = feet ? [feet[0]-origin[0],feet[2]-origin[2]].map(v=>Math.round(v*100)/100) : null;
       const clear = offset && !yardWhyNot([offset[0],lot.y,offset[1]],lot,others,GARDEN_FOOT,roads,lines);
-      openFarmPanel(deps.doc, act => personalYardAt() === yard
-        ? deps.homes.farm(yard.mapId,yard.bk,act)
-        : Promise.resolve({ok:false,error:'no-home'}), clear ? offset : null);
+      if (!clear || personalYardAt() !== yard) return deps.say?.('Stand on clear ground inside your own yard.');
+      deps.homes.farm(yard.mapId,yard.bk,{action:'place-garden',offset}).then(answer=>
+        deps.say?.(answer?.ok ? 'Garden placed. Interact with a soil spot to plant.' : deps.refusal?.(answer?.error) || 'Could not place a garden.'),
+        ()=>deps.say?.('Could not place a garden.'));
     } : null,
     look: () => (cur && deps.look ? lookDoor(cur.yard) : null),
   });
