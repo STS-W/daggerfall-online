@@ -1,3 +1,7 @@
+import { DEFAULT_ACTIVATION_DISTANCE } from '../src/player/activate.js';
+
+export const FARM_FIELD_MARGIN = DEFAULT_ACTIVATION_DISTANCE;
+
 // Compare a field's centre with the actual building footprints in town metres.
 export function nearestFieldOwner(rect, owners) {
   const x = (rect[0] + rect[2]) / 2,
@@ -34,7 +38,15 @@ export function cropPatches(flats) {
       }
     const xs = group.map((p) => p.x),
       zs = group.map((p) => p.z);
-    patches.push({ group, rect: [Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1] });
+    patches.push({
+      group,
+      rect: [
+        Math.min(...xs) - FARM_FIELD_MARGIN,
+        Math.min(...zs) - FARM_FIELD_MARGIN,
+        Math.max(...xs) + FARM_FIELD_MARGIN,
+        Math.max(...zs) + FARM_FIELD_MARGIN,
+      ],
+    });
   }
   return patches;
 }

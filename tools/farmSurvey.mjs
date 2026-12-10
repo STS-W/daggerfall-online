@@ -15,11 +15,13 @@ import { layoutRmbBlock } from '../src/world/rmbLayout.js';
 import { TOWN_CROP_FIELDS } from '../src/world/townStandIns.js';
 import { sowField } from '../src/world/flatFields.js';
 import { RMB_SIDE } from '../src/world/locationLayout.js';
-import { nearestFieldOwner, cropPatches, mergeRanges } from './farmFieldOwnership.mjs';
+import { FARM_FIELD_MARGIN, nearestFieldOwner, cropPatches, mergeRanges } from './farmFieldOwnership.mjs';
 import { localAabb, transformedAabb } from '../src/render/frustum.js';
 import { dfMeshToModel, GLOBAL_SCALE } from '../src/world/meshReader.js';
+import { surveyResidentialFields } from './surveyResidentialFields.mjs';
 import { surveyYardAnimals } from './surveyYardAnimals.mjs';
 import { farmSpecies, LIVESTOCK_PRICE } from '../src/net/farmAnimals.js';
+import { homeListedOff } from '../src/net/homeListingLaw.js';
 import { homeOnlinePrice } from '../src/net/homeLaw.js';
 
 const bytes = (name) => new Uint8Array(readFileSync(join(process.env.ARENA2_PATH, name)));
@@ -113,6 +115,15 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
     return rows;
   }
   const stockIn = surveyYardAnimals(blocks, arch);
+  const additionalFields = surveyResidentialFields(blocks, arch, footprint);
+  const shapeOf = (bounds) => {
+    const key = JSON.stringify(bounds);
+    if (!shapeIds.has(key)) {
+      shapeIds.set(key, shapes.length);
+      shapes.push(bounds);
+    }
+    return shapeIds.get(key);
+  };
   const groups = new Map();
   // BAY-OWN: MAPS.BSA and its replacement packs are the Bay's authored locations.
   for (let r = 0; r < maps.regionCount; r++) {
@@ -159,8 +170,8 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
               if (!field) continue;
               const a = model.matrix[12],
                 b = model.matrix[14],
-                u = field.rangeX / 2 + 1,
-                v = field.rangeZ / 2 + 1;
+                u = field.rangeX / 2 + FARM_FIELD_MARGIN,
+                v = field.rangeZ / 2 + FARM_FIELD_MARGIN;
               const count = sowField(field, 504, 0, 0, 0).length;
               fieldBlock.push({ rect: [a - u, b - v, a + u, b + v], start, end: start + count });
               start += count;
@@ -171,6 +182,10 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
           continue;
         }
         for (const b of buildings(name)) {
+          if (
+            homeListedOff(loc.mapTableData.mapId, makeBuildingKey(x, y, b.record), undefined, vendors.join('+') || null)
+          )
+            continue;
           const shift = (v, i) => v + (i % 2 ? y : x) * RMB_SIDE;
           homes.push({
             ...b,
@@ -183,7 +198,7 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
           });
         }
       }
-      if (!homes.length && !town.length) continue;
+
       const relative = (r, h, x, y) =>
         r.map(
           (v, i) =>
@@ -232,11 +247,7 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
         const soilSpots = sizes.reduce((n, v) => n + v, 0);
         const base = homeOnlinePrice(h.ground, ext.width * ext.height);
         const price = Math.min(500_000, base + 500 * soilSpots + LIVESTOCK_PRICE * h.livestock.length);
-        const shapeKey = JSON.stringify(h.bounds);
-        if (!shapeIds.has(shapeKey)) {
-          shapeIds.set(shapeKey, shapes.length);
-          shapes.push(h.bounds);
-        }
+
         town.push([
           h.key,
           intern({
@@ -252,12 +263,21 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
             fields: fieldCells,
             sizes,
             ...(Object.keys(ranges).length ? { ranges } : {}),
-            shape: shapeIds.get(shapeKey),
+            shape: shapeOf(h.bounds),
             base,
             price,
           }),
         ]);
       }
+      additionalFields(ext, town, {
+        profiles,
+        shapes,
+        shapeOf,
+        intern,
+        map: loc.mapTableData.mapId >>> 0,
+        layout: vendors.join('+') || null,
+      });
+      if (!town.length) continue;
       const k = JSON.stringify(town);
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(loc.mapTableData.mapId >>> 0);

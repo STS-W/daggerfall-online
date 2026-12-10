@@ -98,7 +98,7 @@ test('HOME-YARD the service: a yard\'s piece placed with `yard`, under its own c
 
 /** A fake world: one town pixel at 0,0 translated `t`, a home (key 300) whose frame stands at 10, 0, 10 with a footprint
  *  8 by 6, and a neighbour (key 301) east of it. */
-function world({ own = true, pieces = [piece()], farm = null } = {}) {
+function world({ own = true, pieces = [piece()], farm = null, realm = null, plants = {} } = {}) {
   const t = [0, 0, 0];
   const homeFrames = new Map([[300, { at: [10, 0, 10], box: [6, 0, 7, 14, 6, 13] }], [301, { at: [30, 0, 10], box: [26, 0, 7, 34, 6, 13] }]]);
   const built = new Map([['0,0', { px: 0, py: 0, homeTown: 7, homeFrames, homeRegion: 17 }]]);
@@ -111,7 +111,7 @@ function world({ own = true, pieces = [piece()], farm = null } = {}) {
     move: async (b) => { writes.push(['move', b]); return { ok: true, data: {} }; },
     remove: async (b) => { writes.push(['remove', b]); return { ok: true, data: {} }; },
   };
-  const homes = { farm, homeAt: (m, k) => (k === 300 ? { owner: 'Olga', own, look: null } : k === 301 ? { owner: 'Tomas', own: false } : null) };
+  const homes = { farm, homeAt: (m, k) => (k === 300 ? { owner: 'Olga', own, look: null, plants } : k === 301 ? { owner: 'Tomas', own: false } : null) };
   const feet = { at: [18, 0, 10] };
   const collider = {
     addMesh: (k, pos, idx, m) => buckets.push([k, m[12], m[14]]), removeBucket: () => {},
@@ -123,9 +123,9 @@ function world({ own = true, pieces = [piece()], farm = null } = {}) {
   const yards = createHomeYards({
     api, homes, built: () => built, translation: () => t, feet: () => feet.at, outside: () => true, eye: () => [feet.at[0], 1.6, feet.at[2]],
     collider: () => collider, meshes: { getGpuMesh: async (id) => id, cpuModels: new Map([[41000, { positions: new Float32Array([-0.5, 0, -0.5, 0.5, 1, 0.5]), indices: new Uint32Array([0, 1, 0]) }]]) },
-    renderer, getTexture: async () => ({ recordCount: 1 }), uploadRecord() {},
+    renderer, getTexture: async () => ({ recordCount: 24, getSize: () => ({width:32,height:32}), getScale: () => ({width:0,height:0}) }), uploadRecord() {},
     scanDeps: () => ({ blocks: fakeBlocks([{ type: TOWN, block: rmb([41000]) }]), isTownBlock: (x) => x === TOWN, modelRadius: () => 0.8, flatRadius: async () => 0.2 }),
-    character: () => 'r0123456789abcdef0123', realm: () => null,
+    character: () => 'r0123456789abcdef0123', realm: () => realm,
     wallet: () => ({ get gold() { return gold.n; }, pay: (n) => { gold.n -= n; }, credit: (n) => { gold.n += n; } }), regionOf: () => 17,
     doc, win: fakeWin(), canvas: null, touch: false, actionOf: () => null, locked: () => true, cursorOff() {}, stick: () => null,
     say() {}, refusal: (w) => w, openSlot() {}, now: () => 0,
@@ -266,17 +266,141 @@ test('settlement gathering uses the owner’s actual open yard, including its ed
 });
 
 
-test('the yard Decorate panel places the selected number of soil spots and closes after the service accepts',async()=>{
-  const sent=[];
-  const w=world({pieces:[], farm:async (map,key,body)=>{sent.push([map,key,body]);return {ok:true};}});
-  w.yards.frame({dt:1,cam,overlayUp:false}); await settle(); await settle();
-  w.yards.frame({dt:1,cam,overlayUp:false});
-  const tool=w.yards.tool(); assert.equal(tool.openPanel(),true);
-  const nodes=[];
-  (function visit(n){ nodes.push(n); for (const c of n.children??[]) visit(c); })(w.doc.body);
-  nodes.find(n=>n.getAttribute?.('aria-label')==='Garden size').value='2';
-  nodes.find(n=>n.tag==='button' && n.textContent==='Place garden').fire('click');
-  await settle(); await settle();
-  assert.deepEqual(sent,[[7,300,{action:'place-garden',size:2,offset:[8,0]}]]);
-  assert.equal(tool.panelOpen(),false);
+test('the surveyed field admits its owner across a painted path and gates the interaction by its property', () => {
+  const w = world();
+  w.homeFrames.get(300).fields = [[9, -4, 26, 4]];
+  const pixel = w.built.get('0,0');
+  pixel.tilemapBytes = new Uint8Array(128 * 128);
+  pixel.paths = new Uint8Array(128 * 128).fill(1);
+  w.yards.frame({ dt: 1, cam, overlayUp: false });
+  const parcel = { map: 7, bk: 300 };
+  assert.equal(w.yards.personalYardAt([23, 0, 10], parcel)?.bk, 300);
+  assert.equal(w.yards.personalYardAt([23, 0, 10], { map: 7, bk: 301 }), null);
+  assert.equal(w.yards.personalYardAt([30, 0, 10], parcel), null);
+  assert.equal(w.yards.personalYardAt([18, 0, 10], parcel), null);
+});
+
+test('a garden opens the furniture preview and saves the adjusted mounds only on confirmation', async () => {
+  const sent = [];
+  const w = world({
+    pieces: [],
+    farm: async (map, key, body) => {
+      sent.push([map, key, body]);
+      return { ok: true };
+    },
+  });
+  w.yards.frame({ dt: 1, cam, overlayUp: false });
+  await settle();
+  await settle();
+  w.yards.frame({ dt: 1, cam, overlayUp: false });
+  const tool = w.yards.tool();
+  assert.equal(tool.openPanel(), true);
+  const nodes = [];
+  (function visit(n) {
+    nodes.push(n);
+    for (const c of n.children ?? []) visit(c);
+  })(w.doc.body);
+  nodes.find((n) => n.getAttribute?.('aria-label') === 'Garden size').value = '2';
+  nodes.find((n) => n.tag === 'button' && n.textContent === 'Place garden').fire('click');
+  await settle();
+  await settle();
+  assert.deepEqual(sent, []);
+  w.yards.frame({ dt: 0.016, cam, overlayUp: false });
+  tool.placer().turn(90);
+  tool.placer().nudge(0.2, 0);
+  tool.placer().rescale(true);
+  w.yards.frame({ dt: 0.016, cam, overlayUp: false });
+  const piece = tool.ghost();
+  assert.ok(piece);
+  assert.equal(tool.why(), null);
+  assert.equal(await tool.commit(), true);
+  assert.deepEqual(sent, [
+    [7, 300, { action: 'place-garden', size: 2, offset: [piece.pos[0], piece.pos[2]], yaw: 90, scale: piece.scale }],
+  ]);
+  assert.equal(tool.panelOpen(), false);
+});
+
+test('the Move control previews a planted garden at the cursor and keeps its previous pose until confirmed', async () => {
+  const from = { offset: [-7, 2], size: 2, yaw: 90, scale: 0.75, spots: { 0: 'food:apple' } };
+  const writes = [];
+  const w = world({
+    pieces: [],
+    plants: { bed1: from },
+    farm: async (map, bk, body) => {
+      writes.push(body);
+      return { ok: true };
+    },
+  });
+  const frame = () => w.yards.frame({ dt: 0.016, cam, overlayUp: false });
+  frame();
+  await settle();
+  frame();
+  const tool = w.yards.tool();
+  assert.ok(tool.openPanel());
+  const nodes = [];
+  (function visit(n) {
+    nodes.push(n);
+    for (const c of n.children ?? []) visit(c);
+  })(w.doc.body);
+  const choice = nodes.find((n) => n.getAttribute?.('aria-label') === 'Garden or livestock to move');
+  assert.ok(choice);
+  nodes
+    .find((n) => n.children?.includes(choice))
+    .children.find((n) => n.tag === 'button' && n.textContent === 'Move')
+    .fire('click');
+  frame();
+  assert.equal(tool.ghost().scale, 0.75);
+  assert.equal(tool.ghost().rot[0], 90);
+  assert.deepEqual(writes, []);
+  assert.equal(await tool.commit(), true);
+  assert.equal(writes[0].action, 'move-farm');
+  assert.equal(writes[0].slot, 'bed1');
+  assert.deepEqual(writes[0].from, { offset: [-7, 2], yaw: 90, scale: 0.75 });
+  assert.notDeepEqual(writes[0].offset, from.offset);
+});
+
+test('livestock can be adjusted or canceled before the purchase is charged', async () => {
+  const sent = [];
+  const w = world({
+    pieces: [],
+    realm: async (act) => {
+      act.reserve();
+      return act.call({});
+    },
+    farm: async (map, key, body) => {
+      sent.push(body);
+      return { ok: true };
+    },
+  });
+  const tool = w.yards.tool(),
+    frame = () => w.yards.frame({ dt: 0.016, cam, overlayUp: false });
+  async function choose() {
+    if (!tool.panelOpen()) assert.ok(tool.openPanel());
+    const nodes = [];
+    (function visit(n) {
+      nodes.push(n);
+      for (const c of n.children ?? []) visit(c);
+    })(w.doc.body);
+    nodes.find((n) => n.tag === 'button' && n.textContent.startsWith('Place livestock')).fire('click');
+    await settle();
+    frame();
+  }
+  frame();
+  await settle();
+  frame();
+  await choose();
+  assert.ok(tool.ghost());
+  tool.back();
+  frame();
+  assert.equal(w.gold.n, 5000);
+  assert.equal(sent.length, 0);
+  await choose();
+  tool.placer().turn(180);
+  tool.placer().rescale(true);
+  frame();
+  assert.equal(await tool.commit(), true);
+  assert.equal(sent[0].species, 'chicken');
+  assert.equal(sent[0].yaw, 180);
+  assert.ok(sent[0].scale > 1);
+  assert.equal(w.gold.n, 4800);
 });

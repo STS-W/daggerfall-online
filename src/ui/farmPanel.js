@@ -1,3 +1,4 @@
+import { t } from '../systems/textManager.js';
 // The planting container has one deposit slot. Taking an item back is never a container action.
 import { holdCursor } from '../player/pointerLock.js';
 import { plantingItems } from '../net/farmItems.js';
@@ -15,7 +16,7 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
   };
   const dialog = make('dialog');
   dialog.dataset.homeFarm = '';
-  dialog.setAttribute('aria-label', 'Planting soil');
+  dialog.setAttribute('aria-label', t('farm.soil', 'Planting soil'));
   dialog.style.cssText =
     'background:#282419;color:#f1e5c4;border:1px solid #ad986a;padding:1rem;width:min(32rem,88vw);font:inherit';
   const carried = make('section'),
@@ -24,15 +25,18 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
     list = make('div');
   panes.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem';
   list.style.cssText = 'display:grid;gap:.3rem;max-height:45vh;overflow:auto';
-  carried.append(make('h3', 'Carried items'), list);
-  soil.append(make('h3', 'Planting spot'), make('p', current ? materialLabel(current) : 'Empty soil'));
+  carried.append(make('h3', t('farm.carried', 'Carried items')), list);
+  soil.append(
+    make('h3', t('farm.spot', 'Planting spot')),
+    make('p', current ? materialLabel(current) : t('farm.empty', 'Empty soil')),
+  );
   panes.append(carried, soil);
   const status = make('p'),
     close = make('button', 'Close');
   status.setAttribute('role', 'status');
   dialog.append(
-    make('h2', 'Planting soil'),
-    make('p', 'Choose a carried item or drag it onto the planting spot.'),
+    make('h2', t('farm.soil', 'Planting soil')),
+    make('p', t('farm.choose', 'Choose a carried item or drag it onto the planting spot.')),
     panes,
     status,
     close,
@@ -41,10 +45,10 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
   const confirmation = make('dialog'),
     message = make('p'),
     cancel = make('button', 'Cancel'),
-    accept = make('button', 'Plant one');
-  confirmation.setAttribute('aria-label', 'Confirm planting');
+    accept = make('button', t('farm.plantOne', 'Plant one'));
+  confirmation.setAttribute('aria-label', t('farm.confirmTitle', 'Confirm planting'));
   confirmation.style.cssText = dialog.style.cssText;
-  confirmation.append(make('h2', 'Confirm planting'), message, cancel, accept);
+  confirmation.append(make('h2', t('farm.confirmTitle', 'Confirm planting')), message, cancel, accept);
   let selected = null,
     dragged = null,
     saving = false,
@@ -60,7 +64,16 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
     if (saving || confirmation.open || done) return;
     selected = choice;
     const item = materialLabel(choice.material);
-    message.textContent = `Plant one ${item} here? ${current ? 'This replaces ' + materialLabel(current) + ' permanently. ' : ''}The item is consumed. This spot will be ready in ${farmGrowDays(choice.material)} real days.`;
+    message.textContent = current
+      ? t(
+          'farm.confirmReplace',
+          'Plant one {item} here? This replaces {old} permanently. The item is consumed. This spot will be ready in {days} real days.',
+          { item, old: materialLabel(current), days: farmGrowDays(choice.material) },
+        )
+      : t('farm.confirm', 'Plant one {item} here? The item is consumed. This spot will be ready in {days} real days.', {
+          item,
+          days: farmGrowDays(choice.material),
+        });
     confirmation.showModal();
     cancel.focus();
   }
@@ -74,7 +87,7 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
           ' × ' +
           choice.qty +
           ' · ' +
-          (choice.source === 'bagItems' ? 'Materials Bag' : 'Backpack'),
+          (choice.source === 'bagItems' ? t('farm.bag', 'Materials Bag') : t('farm.backpack', 'Backpack')),
       );
       row.type = 'button';
       row.draggable = true;
@@ -88,7 +101,7 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
       };
       list.append(row);
     }
-    if (!choices.length) list.append(make('p', 'You are carrying no plantable materials.'));
+    if (!choices.length) list.append(make('p', t('farm.none', 'You are carrying no plantable materials.')));
   }
   soil.ondragover = (e) => {
     if (dragged) e.preventDefault();
@@ -131,7 +144,8 @@ export function plantingContainer(doc, { pack, current, place, onPlanted }) {
     if (['farm-changed', 'no-home', 'seq', 'lease', 'reload'].includes(result?.error) || result?.unknown) {
       list.replaceChildren();
     } else fill();
-    status.textContent = accountRefusalText(result?.error) || 'Planting failed. Check this spot again.';
+    status.textContent =
+      accountRefusalText(result?.error) || t('farm.failed', 'Planting failed. Check this spot again.');
   };
   for (const modal of [dialog, confirmation]) modal.onkeydown = (e) => e.stopPropagation();
   doc.body.append(dialog, confirmation);

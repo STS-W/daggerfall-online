@@ -450,8 +450,7 @@ export function createProfBook({ door, storage = null, character = () => null, n
     state,
     applyFarmResult(who, data) {
       if (state.open !== true || state.character !== who || character() !== who) return;
-      applyStore(data.store);
-      applyStore(data.extraStore);
+      for (const store of data.stores ?? [data.store, data.extraStore]) applyStore(store);
       applyTrack(data.track);
       applyCarried(data.carried);
     },

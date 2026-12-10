@@ -72,7 +72,7 @@
   {
     "name": "DECOR-FIGURE-buttons-kept",
     "file": "src/ui/decorPanel.js",
-    "old": "      if (!browse && !!smaller.hidden === sized) { smaller.hidden = !sized; bigger.hidden = !sized; drawKeys(sized); }\n",
+    "old": "      if (!browse && (!!smaller.hidden === sized || !!raise.hidden !== grounded)) { smaller.hidden = !sized; bigger.hidden = !sized; drawKeys(sized,grounded); }\n",
     "new": "",
     "tests": [
       "test/systems/decor/decorfigure.test.js"

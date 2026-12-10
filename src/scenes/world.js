@@ -1100,7 +1100,6 @@ import { homeLookRemap } from '../world/homeLook.js';   // HOME-LOOK: a painted 
 import { createStandingHorses } from '../world/standingHorses.js';   // STAND-HORSE: the town's and the Stable's horses as the 3D horse
 import { isStandFlat, standFlatId, standFlatRecord } from '../world/standFlats.js';   // STAND-FLAT: a town horse and a person's flat no StaticNPC holds, a batch each
 import { DECOR_DRAW, decorCullVerdict, offerDecorFigures } from './decor/decorRoom.js';   // PERF-YARD: a placed piece's verdict, from the host's view test; MWNPC18: a yard's figures in their bodies
-import { gardenAimPoint } from './gardenMound.js';
 import { refreshFarmSprites } from './farmVisibility.js';
 import { plantSignature } from './farmPlots.js';
 import { createHomeYards, yardLampRows } from './homeYards.js';   // HOME-YARD: the town's yards, and the owner's decorator outside; YARD-LIGHT: a yard's lamps as the night's scene lights
@@ -11041,7 +11040,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
     },
   });
   createProfessionsHost({   // HOST-SPLIT: src/scenes/professionsHost.js
-    ownYardAt: pos => !!yards?.personalYardAt(pos), cropYard: () => yards?.personalYardAt(),
+    ownYardAt: pos => !!yards?.personalYardAt(pos), cropYard: parcel => yards?.personalYardAt(undefined,parcel),
     cropHomes: onlineHomes, cropCharacter: () => characterIdOf(playerEntity), cropAct: realmSession && (o => realmGoldAct({ ...o, session: realmSession, checkpoint: () => onlineCheckpoint() })),
     BAG_DEPOSIT_KEPT_TEXT, actKeyWord, built, cam, canvas, collider, cookFireHere, craftStation, csaRuntime,
     deepWaters, exteriorFoes, gamePaused, getTexture, heightAt, locationIndex, maps, marksBook, motherlodeBook,
@@ -11658,7 +11657,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
     return all;
   };
   yards = homeDecor && onlineHomes ? createHomeYards({
-    farmAim: () => gardenAimPoint(cam,collider),
+    farmGround: surfaceAt,
     farmOwnershipChanged: pixel => { const entry = built.get(pixel); if (entry) gatherHost?.onBuilt(entry); },
     api: homeDecor, homes: onlineHomes, built: () => built, translation: (px, py) => state.pixelTranslation(px, py),
     feet: () => (walkMode && playerSpawned ? player.feetAt() : null),

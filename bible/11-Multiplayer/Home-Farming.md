@@ -2,7 +2,7 @@
 
 ## Tending a garden
 
-Aim at clear ground in your yard, open **Decorate**, select one to four soil spots, and choose **Place garden**. A raised dirt mound marks each spot. When the crosshair has no ground in reach, the garden goes at your feet. Existing gardens keep their four spots. Each home has room for four gardens. At a farmhouse, the built-in plants are already usable.
+In your yard, open **Decorate**, select one to four soil spots and choose **Place garden**. Use the furniture placement controls to aim, nudge, rotate, snap or scale the dirt mounds, then confirm the preview. Select a placed garden and choose **Move** to reposition it with its plants and harvest timers intact. Existing gardens keep their four spots. Each home has room for four gardens. At a farmhouse, the built-in plants are already usable.
 
 Interact with a soil spot or choose **Replace plant** on an existing crop to open its planting container. Choose one of the plantable items in your backpack or carried Materials Bag, or drag it onto the spot. Confirm to consume one unit and close the container. Cancel leaves the item in your possession. Apples, oranges, mushrooms, nectar and both groups of plant ingredients can be planted. Nectar grows as yellow flowers in six real days. A planted item cannot be taken back. Replacing it discards the previous crop and starts a full growth cycle for that spot. The confirmation shows how long the new crop will take.
 
@@ -14,16 +14,16 @@ Each plant yields one unit into the character's Stores, or two if the character 
 
 ## Livestock
 
-Aim at an animal in your own yard with a usable Skinning Knife in your pack. Complete the usual Hunting trace. One successful harvest uses one point of knife condition and earns one tenth of a tier-one wild skinning award, with fractional XP kept between harvests. The animal disappears for three real days and returns to the same spot.
+Aim at an animal in your own yard with a usable Skinning Knife in your pack. Complete the usual Hunting trace. One successful harvest uses one point of knife condition and earns one tenth of a tier-one wild skinning award, with fractional XP kept between harvests. The animal disappears for two real days and returns to its spot. The Butcher Hunting perk increases the Meat in each harvest from one to two.
 
 | Livestock | Materials per harvest |
 | --- | --- |
-| Cattle | One Cured Leather and one Meat |
-| Pig | One Meat and one Tooth |
-| Sheep | One Wool and one Meat |
-| Chicken | One Meat |
+| Cattle | One Rawhide and one Meat |
+| Pig | One Rawhide, one Meat and one Tooth |
+| Sheep | One Rawhide and one Meat |
+| Chicken | One Meat and one Egg |
 
-Only animals already present on the lot are initially available. In Northmoor's Vanpath, Beautiful Villages places sheep art in residential block `RESIAS04.RMB`. The sheep within the normal home yard belongs to building record 0. An owner can also stand on open ground, select a species in **Decorate**, and choose **Buy and place here** for 200 gold. Purchased animals have the same yields and respawn interval as existing ones.
+Only animals already present on the lot are initially available. In Northmoor's Vanpath, Beautiful Villages places sheep art in residential block `RESIAS04.RMB`. The sheep within the normal home yard belongs to building record 0. Owners can select a species in **Decorate**, adjust its preview and confirm the purchase for 200 gold. Moving a purchased animal is free and preserves its respawn time. Rawhide uses the former Boar Hide item and works in its existing recipes. Purchased animals have the same yields and respawn interval as existing ones.
 
 ## Identifying land and crops
 
@@ -36,7 +36,7 @@ Only animals already present on the lot are initially available. In Northmoor's 
 
 The classic Bay contains 1,841 such locations, including 237 named orchards and 250 named plantations. These names share farm block families. Lhugin Orchard uses `FARMAA00`. The F'isun Plantation uses `FARMAA04`. Town packs can move the house and add fields. With Beautiful Villages enabled, Charken Manor’s house has 427 soil spots and its windmill has 1,221. Garin Manor has two 198-plant fields in the same block. The nearer house and windmill each own one. A mill needs a purchasable building record to own a field. Caarcun Manor has a field of 484 plants in the enhanced layout. Picking the entire ripe field takes 484 gathering actions and yields 484 units, or 968 with Gardener. The provincial countryside inherits 34,130 farm locations from classic Bay templates.
 
-A property's base yard comes from its building frame in `src/scenes/homeYards.js`. Surveyed fields add rectangles relative to that frame. The gaps between separate fields stay outside the lot unless another part of the lot covers them. Roads, neighboring houses and their yard margins still apply. Ordinary homes keep their existing lot.
+A property's base yard comes from its building frame in `src/scenes/homeYards.js`. Surveyed fields add rectangles relative to that frame. The gaps between separate fields stay outside the lot unless another part of the lot covers them. Crop rows on residential blocks belong to the nearest eligible property. Field boundaries include gathering reach, so owners can tend a row from its edge or from a painted path through the field. Buildings still exclude their footprints. Furniture placement retains its road and neighbor restrictions.
 
 Built-in beds retain Daggerfall's authored pictures and begin growing from the purchase time. The starting harvest maps those pictures to existing ingredients. Replanting switches the selected billboard to the new material’s world art.
 
@@ -49,6 +49,6 @@ The settlement gathering rules check whether the player's feet are on their pers
 ## Build and release plan
 
 1. Regenerate the property catalog after changing classic or pack layouts. From the repository root, run `ARENA2_PATH=/path/to/arena2 node tools/farmSurvey.mjs`. The generator reads MAPS.BSA, BLOCKS.BSA, ARCH3D.BSA and the two vendored town packs. The output contains property metadata.
-2. Apply account database migrations `0237_home_farms.sql` and `0238_crop_picking.sql` in a staging environment before starting the matching account service and browser client. Existing beds keep their default crop. Saved planting and harvest deadlines apply until the next harvest or replacement. Each new planting overrides one spot.
+2. Apply account database migrations `0237_home_farms.sql`, `0238_crop_picking.sql` and `0239_livestock_respawn.sql` in a staging environment before starting the matching account service and browser client. Existing beds keep their default crop. Saved planting and harvest deadlines apply until the next harvest or replacement. Each new planting overrides one spot.
 3. Exercise a compact garden, a multi-block farm, and a lakeside yard with two accounts. Verify harvest timing, simultaneous harvests, public crop art after reloading, a full store, selling the home, and a cast from each side of the property boundary. Check both classic and enhanced layouts.
 4. Review the yield and price premium against the staging economy before promoting the matching service and client.

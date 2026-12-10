@@ -878,7 +878,7 @@ export const HIDES = Object.freeze([
     'food:meat',
     'leather:cured',
   ),
-  hide('hide:boar', 682, 'Boar Hide', 2, ICON_HAIR, [DEX.Boar], 'part:tooth', 'food:meat', 'leather:cured'),
+  hide('hide:boar', 682, 'Rawhide', 2, ICON_HAIR, [DEX.Boar], 'part:tooth', 'food:meat', 'leather:cured'),
   hide('hide:mudcrab', 683, 'Mudcrab Chitin', 1, ICON_SCALES, [DEX.Mudcrab], null, 'food:meat', 'leather:cured'),
 ]);
 /** The hide a foe's body gives, by its MobileTypes value (or, DEX-HIDES, Daggerfall Enemy Expansion's own id), or null for a
@@ -900,6 +900,8 @@ export const SILK = made('cloth:silk', 'hides', 4, 670, 'Silk Bolt', ICON_GARMEN
 export const STANDARD_SILK = made('cloth:standard', 'hides', 5, 671, "Standard-bearer's Silk", ICON_GARMENT, null);
 export const CLOTHS = Object.freeze([LINEN, WOOL, SILK, STANDARD_SILK]);
 /** Every new template PROF7 registers, by template: the hides, the leathers, the cloth. */
+// A saved pack item can still carry the English display name it had when minted.
+export const LEGACY_HIDE_NAMES = Object.freeze({ 682: 'Boar Hide' });
 export const HIDE_TEMPLATES = Object.freeze([...HIDES, CURED_LEATHER, HARDENED_LEATHER, ...CLOTHS]);
 
 // ─── HUNTING (PROF0 5.2, 6, 29) ──────────────────────────────────────

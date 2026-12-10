@@ -250,7 +250,7 @@ test('an owned sheep uses the hunting trace, wears the knife once, and leaves th
         };
       calls.push(op);
       due = seconds + 3 * 86400;
-      return { ok: true, data: { ready: due, material: 'cloth:wool', qty: 1 } };
+      return { ok: true, data: { ready: due, material: 'hide:boar', qty: 1 } };
     },
   });
   const nodes = () => kind.looseNodesOf({ entity });
@@ -267,7 +267,7 @@ test('an owned sheep uses the hunting trace, wears the knife once, and leaves th
   await started.submit({ clean: true });
   assert.equal(calls[0].action, 'skin');
   assert.equal(knife.currentCondition, 1);
-  assert.equal(awards[0].material, 'cloth:wool');
+  assert.equal(awards[0].material, 'hide:boar');
   assert.deepEqual(nodes(), []);
   seconds = due;
   assert.equal(nodes().length, 1);
@@ -280,16 +280,19 @@ test(
   { skip: !HAS_ARENA2 && 'ARENA2_PATH not set' },
   async () => {
     installTownStandIns();
-    for (const [name, map, packs] of [
+    for (const [name, map, packs, regionIndex = 0] of [
       ['The Shust Farmstead', 20320547, false],
       ['Rlictta Grange', 39204823, true],
       ['Caarcun Manor', 382613, true],
       ['Garin Manor', 68575045, true],
       ['Charken Manor', 117869111, true],
+      ['Tulaajsia', 710338930, false, 1],
+      ['The Stavt Farmstead', 45462296, false, 47],
+      ['The Stavt Farmstead', 45462296, true, 47],
     ]) {
       const { maps, blocks } = await bootDoor({ packs, arena: false });
-      const region = maps.getRegion(0);
-      const loc = maps.getLocation(0, region.mapNameLookup.get(name));
+      const region = maps.getRegion(regionIndex);
+      const loc = maps.getLocation(regionIndex, region.mapNameLookup.get(name));
       assert.equal(loc?.mapTableData?.mapId, map, name);
       const town = farmTown(map, packs ? 'beautiful-cities+beautiful-villages' : null);
       const layout = layoutLocation(loc, maps, blocks, { enhanced: packs });
@@ -318,11 +321,34 @@ test(
           for (const n of nodes) {
             assert.ok(farmHasSpot(profile, id, n.plant), n.key);
             assert.ok(inField(farmRects(profile), n.x - b.originX - frame[0], n.z - b.originZ - frame[2]), n.key);
+            if (name === 'The Stavt Farmstead') {
+              const x = n.x - b.originX - frame[0],
+                z = n.z - b.originZ - frame[2];
+              for (const [dx, dz] of [
+                [3, 0],
+                [-3, 0],
+                [0, 3],
+                [0, -3],
+              ])
+                assert.ok(inField(farmRects(profile), x + dx, z + dz), n.key);
+            }
             const physicalSpot = [n.x, n.z, id, n.plant].join('/');
             assert.ok(!physical.has(physicalSpot), 'two owners for ' + physicalSpot);
             physical.add(physicalSpot);
           }
         }
+      }
+      if (name === 'Tulaajsia') {
+        const authored = layout.blocks
+          .flatMap((b) => collectBlockFlats(b.dfBlock, 504))
+          .filter((f) => f.archive === 301);
+        assert.equal(summer.length, authored.length);
+        assert.equal(summer.filter((n) => n.bk === 131585).length, 7);
+        assert.equal(town.get(131585).block, 'RESIAM08.RMB');
+      }
+      if (name === 'The Stavt Farmstead') {
+        assert.equal(summer.length, packs ? 444 : 48);
+        assert.equal(new Set(summer.map((n) => n.key)).size, summer.length);
       }
       if (name === 'Garin Manor') {
         const split = summer.filter((n) => n.slot === 'field9');

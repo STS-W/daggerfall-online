@@ -1,16 +1,23 @@
-import { gardenSpots, SOIL_RADIUS } from './farmLaw.js';
+import { posedSpots, SOIL_RADIUS } from './farmLaw.js';
 import { FORAGING_GROUP } from '../systems/foraging/foragingLaw.js';
 import { SKINNING_KNIFE } from './professionLaw.js';
 
 // Livestock use the species of the placed billboard in the farm block.
-export const ANIMAL_REGROW_S = 3 * 86_400;
+export const ANIMAL_REGROW_S = 2 * 86_400;
 export const LIVESTOCK_PRICE = 200;
 export const FARM_ANIMALS = Object.freeze({
-  cattle: { radius: 1.4, picture: [201, 3], name: 'Cattle', goods: ['leather:cured', 'food:meat'] },
-  pig: { radius: 0.9, picture: [201, 5], name: 'Pig', goods: ['food:meat', 'part:tooth'] },
-  sheep: { radius: 0.9, picture: [10010, 15], name: 'Sheep', goods: ['cloth:wool', 'food:meat'] },
-  chicken: { radius: 0.45, picture: [10010, 5], name: 'Chicken', goods: ['food:meat'] },
+  cattle: { radius: 1.4, picture: [201, 3], name: 'Cattle', goods: ['hide:boar', 'food:meat'] },
+  pig: { radius: 0.9, picture: [201, 5], name: 'Pig', goods: ['hide:boar', 'food:meat', 'part:tooth'] },
+  sheep: { radius: 0.9, picture: [10010, 15], name: 'Sheep', goods: ['hide:boar', 'food:meat'] },
+  chicken: { radius: 0.45, picture: [10010, 5], name: 'Chicken', goods: ['food:meat', 'food:egg'] },
 });
+
+export function livestockYield(species, specs) {
+  return FARM_ANIMALS[species].goods.map((material) => ({
+    material,
+    qty: material === 'food:meat' && specs?.[100] === 'butcher' ? 2 : 1,
+  }));
+}
 
 export function farmSpecies(archive, record) {
   if (archive === 201) {
@@ -69,12 +76,14 @@ export function livestockRoom(offset, radius, profile, plots, furniture = []) {
   for (const [species, locations] of Object.entries(profile?.animals ?? {}))
     if (locations.some((p) => overlaps(p, FARM_ANIMALS[species].radius))) return false;
   for (const animal of plots.stock ?? [])
-    if (overlaps(animal.offset, FARM_ANIMALS[animal.species].radius)) return false;
+    if (overlaps(animal.offset, FARM_ANIMALS[animal.species].radius * (animal.scale ?? 1))) return false;
   if (
     Object.values(plots).some(
       (p) =>
         p?.offset &&
-        gardenSpots(p.size).some(([dx, dz]) => overlaps([p.offset[0] + dx, p.offset[1] + dz], SOIL_RADIUS)),
+        posedSpots(p.size, p).some(([dx, dz]) =>
+          overlaps([p.offset[0] + dx, p.offset[1] + dz], SOIL_RADIUS * (p.scale ?? 1)),
+        ),
     )
   )
     return false;

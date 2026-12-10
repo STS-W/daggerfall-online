@@ -1,5 +1,5 @@
 // @ts-check
-import { DECOR_YARD_POS_MAX } from './decorLaw.js';
+import { DECOR_YARD_POS_MAX, DECOR_SCALE_MIN, DECOR_SCALE_MAX } from './decorLaw.js';
 import survey from './farmProperties.json' with { type: 'json' };
 import { material as materialOf } from './nodeLaw.js';
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
@@ -83,6 +83,7 @@ export function farmBeds(profile) {
   if (profile) {
     for (const r of profile.crops) beds.push({ id: `crop${r}`, material: CROP_MATERIAL[r] });
     for (const cell of profile.fields) beds.push({ id: `field${cell}`, material: 'p1:13' });
+    for (const id of profile.patches ?? []) beds.push({ id, material: CROP_MATERIAL[Number(id.split('_')[1])] });
   }
   return beds;
 }
@@ -99,7 +100,7 @@ export function publicPlants(plots) {
     if (bed.offset || Object.keys(spots).length) {
       result[id] = {
         ...(bed.planted ? { material: bed.material } : {}),
-        ...(bed.offset ? { offset: bed.offset, ...(bed.size ? { size: bed.size } : {}) } : {}),
+        ...(bed.offset ? { offset: bed.offset, ...(bed.size ? { size: bed.size } : {}), ...farmPose(bed) } : {}),
         ...(Object.keys(spots).length ? { spots } : {}),
       };
     } else if (bed.planted) result[id] = bed.material;
@@ -149,15 +150,31 @@ const gardens = [
 ];
 export const gardenSpots = (size = 4) => (Number.isInteger(size) ? (gardens[size - 1] ?? []) : []);
 export const SOIL_RADIUS = 0.43;
-export function gardenFoot(size) {
-  const spots = gardenSpots(size);
+export function farmPose({ yaw = 0, scale = 1 } = {}) {
+  return { ...(yaw ? { yaw } : {}), ...(scale !== 1 ? { scale } : {}) };
+}
+export const farmPoseOk = ({ yaw = 0, scale = 1 }) =>
+  Number.isFinite(yaw) &&
+  Math.abs(yaw) <= 180 &&
+  Number.isFinite(scale) &&
+  scale >= DECOR_SCALE_MIN &&
+  scale <= DECOR_SCALE_MAX;
+export function posedSpots(size, { yaw = 0, scale = 1 } = {}) {
+  const a = (yaw * Math.PI) / 180,
+    c = Math.cos(a),
+    s = Math.sin(a);
+  return gardenSpots(size).map(([x, z]) => [scale * (x * c + z * s), scale * (z * c - x * s)]);
+}
+export function gardenFoot(size, pose = {}) {
+  const spots = posedSpots(size, pose);
+  const radius = SOIL_RADIUS * (pose.scale ?? 1);
   if (!spots.length) return [];
   const xs = spots.map((p) => p[0]),
     zs = spots.map((p) => p[1]);
-  const l = Math.min(...xs) - SOIL_RADIUS,
-    r = Math.max(...xs) + SOIL_RADIUS,
-    t = Math.min(...zs) - SOIL_RADIUS,
-    b = Math.max(...zs) + SOIL_RADIUS;
+  const l = Math.min(...xs) - radius,
+    r = Math.max(...xs) + radius,
+    t = Math.min(...zs) - radius,
+    b = Math.max(...zs) + radius;
   return [
     [l, t],
     [r, t],
@@ -166,24 +183,26 @@ export function gardenFoot(size) {
   ];
 }
 
-export function gardenRoom(offset, beds, size = 4) {
+export function gardenRoom(offset, beds, size = 4, pose = {}) {
   if (!gardenSpots(size).length || !Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite))
     return false;
-  return gardenSpots(size).every(([dx, dz]) =>
+  return posedSpots(size, pose).every(([dx, dz]) =>
     beds.every(
       (b) =>
         !b.offset ||
-        gardenSpots(b.size).every(
+        posedSpots(b.size, b).every(
           ([bx, bz]) =>
-            Math.hypot(offset[0] + dx - b.offset[0] - bx, offset[1] + dz - b.offset[1] - bz) >= 2 * SOIL_RADIUS,
+            Math.hypot(offset[0] + dx - b.offset[0] - bx, offset[1] + dz - b.offset[1] - bz) >=
+            ((pose.scale ?? 1) + (b.scale ?? 1)) * SOIL_RADIUS,
         ),
     ),
   );
 }
-export function gardenOffsetOk(offset, profile, beds, size = 4) {
+export function gardenOffsetOk(offset, profile, beds, size = 4, pose = {}) {
   return (
-    gardenRoom(offset, beds, size) &&
-    gardenFoot(size).every(([dx, dz]) => {
+    farmPoseOk(pose) &&
+    gardenRoom(offset, beds, size, pose) &&
+    gardenFoot(size, pose).every(([dx, dz]) => {
       const x = offset[0] + dx,
         z = offset[1] + dz;
       return Math.max(Math.abs(x), Math.abs(z)) <= DECOR_YARD_POS_MAX || inField(farmRects(profile), x, z);
@@ -195,7 +214,11 @@ export function gardenOffsetOk(offset, profile, beds, size = 4) {
 export function farmPlantCount(profile, slot, plots = null) {
   if (GARDEN_SLOTS.includes(slot)) return gardenSpots(plots?.[slot]?.size).length;
   if (!profile) return 0;
-  const beds = [...profile.crops.map((r) => `crop${r}`), ...profile.fields.map((cell) => `field${cell}`)];
+  const beds = [
+    ...profile.crops.map((r) => `crop${r}`),
+    ...profile.fields.map((cell) => `field${cell}`),
+    ...(profile.patches ?? []),
+  ];
   return profile.sizes[beds.indexOf(slot)] ?? 0;
 }
 

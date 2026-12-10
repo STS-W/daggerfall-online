@@ -1,8 +1,7 @@
 import {
   farmProperty,
-  gardenOffsetOk,
-  gardenSpots,
-  SOIL_RADIUS,
+  farmPose,
+  farmPoseOk,
   GARDEN_SLOTS,
   farmBeds,
   farmSpot,
@@ -12,7 +11,7 @@ import {
   farmYield,
   farmHasSpot,
 } from '../../src/net/farmLaw.js';
-import { livestockRoom } from '../../src/net/farmAnimals.js';
+import { farmSiteClear, withoutFarmPiece, sameFarmPose } from '../../src/net/farmSite.js';
 import { tendLivestock } from './homeLivestock.js';
 import { LOOSE_ORIGIN } from '../../src/net/bagLaw.js';
 import { STORES_MAX, tierOpen, herbXpTier, harvestXp, PROF_XP_MAX } from '../../src/net/professionLaw.js';
@@ -70,19 +69,39 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   }
   if (action === 'skin' || action === 'buy-animal')
     return tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner });
-  if (action === 'place-garden') {
-    const empty = GARDEN_SLOTS.find((id) => !plots[id]?.offset);
-    if (!empty) return { error: 'garden-full' };
-    const size = body.size === undefined ? 4 : body.size;
+  if (action === 'move-farm' || action === 'place-garden') {
+    const moving = action === 'move-farm';
+    const id = moving ? slot : GARDEN_SLOTS.find((k) => !plots[k]?.offset);
+    if (!id) return { error: 'garden-full' };
+    const stock = id === 'stock' && Number.isSafeInteger(body.plant) && body.plant >= 0;
+    if (!stock && !GARDEN_SLOTS.includes(id)) return { error: 'bad-bed' };
+    const old = stock ? plots.stock?.[body.plant] : plots[id];
+    if (moving && (!old?.offset || !sameFarmPose(old, body.from))) return { error: 'farm-changed' };
+    const size = moving ? (old.size ?? 4) : body.size === undefined ? 4 : body.size;
+    if (!farmPoseOk(body)) return { error: 'bad-garden-site' };
+    const piece = { ...old, ...(stock ? {} : { size }), yaw: body.yaw ?? 0, scale: body.scale ?? 1 };
+    const rest = moving ? withoutFarmPiece(plots, id, body.plant) : plots;
+    const furniture = await db
+      .prepare('SELECT place FROM home_decor WHERE map_id=? AND building_key=? AND yard=1')
+      .bind(mapId, buildingKey)
+      .all();
     if (
-      !gardenOffsetOk(body.offset, profile, Object.values(plots), size) ||
-      gardenSpots(size).some(
-        ([x, z]) =>
-          !livestockRoom([body.offset[0] + x, body.offset[1] + z], SOIL_RADIUS, profile, { stock: plots.stock }),
+      !farmSiteClear(
+        body.offset,
+        piece,
+        profile,
+        rest,
+        furniture.results.map((p) => JSON.parse(p.place)),
       )
     )
-      return { error: 'bad-garden-site' };
-    plots[empty] = { offset: body.offset, ...(size !== 4 ? { size } : {}) };
+      return { error: stock ? 'bad-stock-site' : 'bad-garden-site' };
+    const next = { ...old, offset: body.offset };
+    delete next.scale;
+    delete next.yaw;
+    Object.assign(next, farmPose(piece));
+    if (!stock && size !== 4) next.size = size;
+    if (stock) plots.stock[body.plant] = next;
+    else plots[id] = next;
     const result = await db
       .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
       .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots)
@@ -239,7 +258,8 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   return {
     ok: true,
     plants: publicPlants(plots),
-    ready: overrides.spots[plant].ready, now: nowS,
+    ready: overrides.spots[plant].ready,
+    now: nowS,
     carried: await carriedOf(db, player.id, character, material),
     realm: { seq: prep.seq },
   };

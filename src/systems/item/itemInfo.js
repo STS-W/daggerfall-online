@@ -46,6 +46,7 @@ import { dfRandPick } from '../../formats/textRsc.js';   // ROAD-A7: GetRandomTo
 import { hasArtifactEffect, hasArtifactSubtype, ARTIFACTS } from '../artifactEffects.js';
 import { isRestItem, restItemLines } from '../rest/restItems.js'; import { isPortalStone, portalStoneLines } from '../portalStone.js';   // REST6: the seven's cards; PORTAL1: and the Portal Stone's
 import { isPortalBook } from '../gate/gateSpoils.js'; import { portalBookLines } from '../portalBook.js';   // PORTAL-BOOK: and the Portal Book's
+import { LEGACY_HIDE_NAMES } from '../../net/professionLaw.js';
 import { maskText } from '../../net/nameFilter.js';   // TEXT-F1: a name a player typed, its words starred
 import { isWalletItem, WALLET_CARD_LINES } from '../walletItem.js';   // WALLET1: the wallet's card
 import { isSoulCake, isHearthOffering, SOUL_CAKE_TEXT } from '../festival/soulCake.js';   // WITCH1: the festival's two items' cards
@@ -602,8 +603,9 @@ const shownSoulName = (soul) => getLocalizedEnemyName(soul, enemyDisplayName(sou
 export function shownItemName(item) {
   const raw = item?.name;
   if (raw == null) return raw;
-  const name = maskedItemName(String(raw));
   const t = templateByIndex(item.templateIndex);
+  const savedName = t && item.group === 'UselessItems2' && raw === LEGACY_HIDE_NAMES[t.index] ? t.name : String(raw);
+  const name = maskedItemName(savedName);
   if (t && name === t.name) return getLocalizedItemName(t.index, name);
   const artifact = !!item.artifact;
   const m = (getMagicItemTemplates() ?? []).find((mt) => mt?.name === name && (mt.type !== 0) === artifact);

@@ -18,6 +18,8 @@ import { clearCustomEnemies } from '../../src/characters/enemy/customEnemies.js'
 import { _resetMintRowEditors } from '../../src/characters/enemy/enemyEntity.js';
 import { _resetExtraQuestRows } from '../../src/systems/quest/tables.js';
 import { hideOfFoe, HIDES, HIDE_TEMPLATES, CURE_RECIPES, withdrawable, xpForRank, harvestXp, TIER_RANKS } from '../../src/net/professionLaw.js';
+import { stacksWith } from '../../src/systems/inventory.js';
+import { shownItemName } from '../../src/systems/item/itemInfo.js';
 import { PELTS, recipeById } from '../../src/net/recipeLaw.js';
 import { producersOf } from '../../src/net/chainLaw.js';
 import { marketCatalogue } from '../../src/net/marketLaw.js';
@@ -66,29 +68,34 @@ test('DEX-HIDES: the rule the classic ten keep - every animal is skinned: the DE
 });
 
 test('DEX-HIDES: the three new hides - the Wolf Pelt and the Boar Hide tier 2, a Big Tooth one body in four and Raw Meat, cured to Cured Leather and cut to skins; the Mudcrab Chitin tier 1, Raw Meat, cured to Cured Leather - templates 681-683, each a good of the Stores the pack takes', () => {
+  const rawhide = mintMaterialItem('hide:boar',false);
+  const legacy = { ...rawhide, name: 'Boar Hide' };
+  assert.equal(stacksWith(legacy,rawhide),true);
+  assert.equal(shownItemName(legacy),'Rawhide');
+  assert.equal(shownItemName({...rawhide,name:'My hide'}),'My hide');
   const rows = HIDES.slice(10).map((h) => [h.key, h.templateIndex, h.name, h.tier, h.part, h.meat, h.cures]);
   assert.deepEqual(rows, [
     ['hide:wolf', 681, 'Wolf Pelt', 2, 'part:tooth', 'food:meat', 'leather:cured'],
-    ['hide:boar', 682, 'Boar Hide', 2, 'part:tooth', 'food:meat', 'leather:cured'],
+    ['hide:boar', 682, 'Rawhide', 2, 'part:tooth', 'food:meat', 'leather:cured'],
     ['hide:mudcrab', 683, 'Mudcrab Chitin', 1, null, 'food:meat', 'leather:cured'],
   ]);
   for (const k of ['hide:wolf', 'hide:boar', 'hide:mudcrab']) assert.equal(withdrawable(k), true, k);
   assert.deepEqual(marketCatalogue().filter((m) => /^hide:(wolf|boar|mudcrab)$/.test(m.key)).map((m) => [m.key, m.tier, m.value]).sort(),
     [['hide:boar', 2, 2], ['hide:mudcrab', 1, 1], ['hide:wolf', 2, 2]], 'the market lists each at its tier\'s Marks value');
   assert.deepEqual([681, 682, 683].map((i) => [templateByIndex(i)?.name, templateByIndex(i)?.basePrice, templateByIndex(i)?.baseWeight]),
-    [['Wolf Pelt', 16, 1], ['Boar Hide', 16, 1], ['Mudcrab Chitin', 8, 1]]);
+    [['Wolf Pelt', 16, 1], ['Rawhide', 16, 1], ['Mudcrab Chitin', 8, 1]]);
   assert.deepEqual(HIDE_TEMPLATE_ROWS.filter((r) => r.index >= 681 && r.index <= 683).map((r) => [r.index, r.stackable, r.rarity]), [[681, true, 10], [682, true, 10], [683, true, 10]]);
   assert.deepEqual(HIDE_TEMPLATES.slice(10, 13).map((m) => m.templateIndex), [681, 682, 683]);
   // withdrawn to the pack as their templates, on the pictures the ten borrow (a pelt Nymph Hair's lock, a chitin Fairy Dragon's Scales')
   assert.deepEqual(['hide:wolf', 'hide:boar', 'hide:mudcrab'].map((k) => { const it = mintMaterialItem(k, false); const pic = inventoryItemImage(it); return [it.group, it.templateIndex, materialLabel(k), pic.archive, pic.record]; }),
-    [['UselessItems2', 681, 'Wolf Pelt', 254, 55], ['UselessItems2', 682, 'Boar Hide', 254, 55], ['UselessItems2', 683, 'Mudcrab Chitin', 254, 37]]);
+    [['UselessItems2', 681, 'Wolf Pelt', 254, 55], ['UselessItems2', 682, 'Rawhide', 254, 55], ['UselessItems2', 683, 'Mudcrab Chitin', 254, 37]]);
   assert.deepEqual(CURE_RECIPES.filter((r) => /^cure:(wolf|boar|mudcrab)$/.test(r.id)).map((r) => [r.id, r.out, r.inputs.map((i) => `${i.n} ${i.key}`).join(' + ')]),
     [['cure:mudcrab', 'leather:cured', '2 hide:mudcrab'], ['cure:wolf', 'leather:cured', '2 hide:wolf'], ['cure:boar', 'leather:cured', '2 hide:boar']]);
   // a leather's cures stand cheapest first, as a chain plans them - the tier-1 chitin beside the Rat Pelt, the tier-2 furs
   // beside the Bat's and the Bear's
   assert.deepEqual(producersOf('leather:cured').map((r) => r.id), ['cure:rat', 'cure:mudcrab', 'cure:bat', 'cure:wolf', 'cure:boar', 'cure:bear']);   // PIN MOVED (AUDIT FB1021 L2-1): the Ram Kit's Bear Hide last of its tier
   assert.deepEqual([...PELTS], ['hide:rat', 'hide:bat', 'hide:bear', 'hide:tiger', 'hide:wolf', 'hide:boar'], 'a fur\'s hide cuts skins; chitin never');
-  assert.deepEqual(['skins-244:wolf', 'skins-245:boar'].map((id) => [recipeById(id)?.name, recipeById(id)?.tier]), [['Large Skins (Wolf Pelt)', 2], ['Small Skins (Boar Hide)', 2]]);
+  assert.deepEqual(['skins-244:wolf', 'skins-245:boar'].map((id) => [recipeById(id)?.name, recipeById(id)?.tier]), [['Large Skins (Wolf Pelt)', 2], ['Small Skins (Rawhide)', 2]]);
 });
 
 // ─── THE CLIENT: the kill stamps the body, the body is a node, the Tracker marks the living ─────────────────────────

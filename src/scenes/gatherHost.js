@@ -166,9 +166,10 @@ export function needLine(plan, rankOf) {
  * A HARVEST'S GOODS IN ONE LINE - the Stores' own, a gem (PROF2) and a second find (PROF4's Resin, PROF7's butchery) beside
  * them: "+1 Bear Hide, a Big Tooth and 2 Raw Meat to your Stores". Each was a line of its own, and with the XP and a rank's
  * rise an answer said five into the four the toasts hold (PROF0 8) - the Stores' line, the oldest, went first.
- * @param {{ qty: number, material: string, gem?: string|null, extra?: string|null, extraQty?: number }} d the answer's data
+ * @param {{ qty: number, material: string, gem?: string|null, extra?: string|null, extraQty?: number, goods?: Array<{material:string,qty:number}> }} d the answer's data
  */
 export function storesLine(d) {
+  if (d.goods?.length) return '+' + d.goods.map(({material, qty}) => qty + ' ' + materialCountLabel(material, qty)).join(', ') + ' ' + goodsWhere(d);
   const goods = [`${d.qty} ${materialCountLabel(d.material, d.qty)}`];
   if (d.gem) { const g = materialCountLabel(d.gem, 1); goods.push(`${/^[aeiou]/i.test(g) ? 'an' : 'a'} ${g}`); }
   const xn = Number(d.extraQty) || 1;
@@ -885,7 +886,7 @@ export function createGatherHost(deps) {
     if (a.submit) {
       a.submit(report).then(
         r => answered(a, r, before),
-        () => hud.toast('Could not confirm the harvest. Try again.'),
+        () => hud.toast(t('farm.late', 'Could not confirm the harvest. Try again.')),
       );
       return;
     }

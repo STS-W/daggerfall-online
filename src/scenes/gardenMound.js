@@ -23,10 +23,3 @@ export function gardenMound() {
   }
   return builder.build();
 }
-export function gardenAimPoint(cam, collider) {
-  const { pos, yaw, pitch } = cam;
-  const dir = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
-  const hit = collider?.surfaceHit(pos, dir, 8);
-  if (!hit || hit.normal?.[1] < 0.7 || !Number.isFinite(hit.dist)) return null;
-  return pos.map((v, i) => v + hit.dist * dir[i]);
-}

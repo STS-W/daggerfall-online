@@ -130,6 +130,13 @@ export function harvestHauls(d, { name = null, note = null } = {}) {
   // AUDIT HAUL-CARDS B1: "a gem" only for a gem - a tree's `gem` is its Heartwood, a body's its DFU part (a Big Tooth);
   // B3: each find its own Stores count, as the answer carries it (`gemStore`, `extraStore`)
   if (d.gem) { const g = storesHaul(d.gem, came(d.gem, 1), { held: heldOf(carried ? d.gemCarried : d.gemStore), sub: material(d.gem)?.family === 'gems' ? 'a gem' : null, where }); if (g) out.push(g); }
+  if (d.goods?.length) {
+    for (const {material,qty} of d.goods.slice(1)) {
+      const card = storesHaul(material,qty,{held:heldOf(d.stores?.find(s=>s.material===material))});
+      if (card) out.push(card);
+    }
+    return out;
+  }
   const xCarried = carried && !extraStored(d);   // BUTCHER-STORES: a body's meat is the Stores' card, carried or not
   if (d.extra) { const x = storesHaul(d.extra, came(d.extra, Number(d.extraQty) || 1), { held: heldOf(xCarried ? d.extraCarried : d.extraStore), where: xCarried ? 'Carried' : 'Stores' }); if (x) out.push(x); }
   return out;

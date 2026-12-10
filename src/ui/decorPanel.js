@@ -818,36 +818,56 @@ export function createDecorPanel({
     return b;
   }
   const gardenSize = el('select', 'dfdecor-select');
-  gardenSize.setAttribute('aria-label', 'Garden size');
+  gardenSize.setAttribute('aria-label', t('farm.sizeLabel', 'Garden size'));
   for (let n = 1; n <= 4; n++) {
-    const option = el('option', null, n + ' soil spot' + (n === 1 ? '' : 's'));
+    const option = el('option', null, t('farm.spotCount','{n, plural, one {# soil spot} other {# soil spots}}',{n}));
     option.value = String(n);
     gardenSize.append(option);
   }
-  const gardenMessage = el('span', 'dfdecor-garden-status');
-  gardenMessage.setAttribute('role', 'status');
   const gardenButton = chip(
-    'Place garden',
+    t('farm.placeGarden', 'Place garden'),
     false,
-    async () => {
-      if (gardenButton.disabled || !view?.garden) return;
-      gardenButton.disabled = true;
-      gardenMessage.textContent = '';
-      try {
-        const result = await view.garden(Number(gardenSize.value));
-        if (result === true) hide();
-        else gardenMessage.textContent = typeof result === 'string' ? result : 'Choose clear ground in your yard.';
-      } finally {
-        gardenButton.disabled = false;
-      }
+    () => {
+      const place = view.garden,
+        size = Number(gardenSize.value);
+      hide();
+      place(size);
     },
     'nature',
   );
-  gardenButton.title = 'Place at the ground you are looking at, or at your feet.';
+  let chosenFarm = '';
+  function farmMoveControls() {
+    if (!view.farmMoves?.length) return [];
+    const choice = el('select', 'dfdecor-select');
+    choice.setAttribute('aria-label', t('farm.moveChoice', 'Garden or livestock to move'));
+    view.farmMoves.forEach((spec, i) => {
+      const option = el('option', null, spec.name);
+      option.value = String(i);
+      choice.append(option);
+    });
+    choice.value = view.farmMoves[Number(chosenFarm)] ? chosenFarm || '0' : '0';
+    choice.addEventListener('change', () => {
+      chosenFarm = choice.value;
+    });
+    return [
+      choice,
+      chip(
+        'Move',
+        false,
+        () => {
+          const spec = view.farmMoves[Number(choice.value)],
+            move = view.moveFarm;
+          hide();
+          move(spec);
+        },
+        'nature',
+      ),
+    ];
+  }
   let chosenAnimal = 'chicken';
   function livestockControls() {
     const choice = el('select', 'dfdecor-select');
-    choice.setAttribute('aria-label', 'Livestock to place');
+    choice.setAttribute('aria-label', t('farm.speciesChoice', 'Livestock to place'));
     for (const [species, animal] of Object.entries(FARM_ANIMALS)) {
       const option = el('option', null, animal.name);
       option.value = species;
@@ -859,7 +879,17 @@ export function createDecorPanel({
     });
     return [
       choice,
-      chip('Buy and place here · ' + LIVESTOCK_PRICE + ' gold', false, () => view.livestock(choice.value), 'nature'),
+      chip(
+        t('farm.placeAnimal','Place livestock · {gold} gold',{gold:LIVESTOCK_PRICE}),
+        false,
+        () => {
+          const place = view.livestock,
+            species = choice.value;
+          hide();
+          place(species);
+        },
+        'nature',
+      ),
     ];
   }
 
@@ -868,7 +898,7 @@ export function createDecorPanel({
     if (view?.yard) {   // HOME-YARD: the catalogue, the yard's pieces, and (HOME-LOOK) the house outside
       tabs.replaceChildren(chip('Catalog', mode === 'catalogue', () => setMode('catalogue'), 'all'), chip(`In this yard (${(view.placed ?? []).length})`, mode === 'room', () => setMode('room'), 'nature'),
         ...(view.paint ? [chip('Exterior', mode === 'paint', () => setMode('paint'), 'paint')] : []));   // MENU-ORDER: each view's tab its picture
-      roomsBar.replaceChildren(...(view.garden ? [gardenSize,gardenButton,gardenMessage] : []), ...(view.livestock ? livestockControls() : []));
+      roomsBar.replaceChildren(...(view.garden ? [gardenSize,gardenButton] : []), ...(view.livestock ? livestockControls() : []), ...farmMoveControls());
       return;
     }
     const n = roomed(view?.placed ?? []).length;
@@ -1223,7 +1253,7 @@ export function createDecorPanel({
     (view?.own ?? []).map((e) => `${e.key}:${e.name}:${e.count ?? 1}`).join(','),   // DECOR2a: the pack's list
     (view?.base ?? []).map((it) => `${it.key}:${it.name}:${it.hidden ? 1 : 0}:${it.holds ? 1 : 0}:${it.room ?? ''}`).join(','),   // BASE-HIDE
     (view?.rooms ?? []).map((r) => `${r.id}:${r.name}`).join(','), view?.roomId ?? '', view?.doorways ?? '',
-    view?.yard ? 'y' : '', view?.paint ? homeLookSig(view.paint.current) : '-',   // HOME-YARD; HOME-LOOK
+    (view?.farmMoves ?? []).map(s => s.name).join(','), view?.yard ? 'y' : '', view?.paint ? homeLookSig(view.paint.current) : '-',   // HOME-YARD; HOME-LOOK
     (view?.paint?.caravan ?? []).map((r) => `${r.part}:${r.current}`).join(','),   // WAGONS2: the caravan's inside, painted
     paintPart === 'roof' || paintPart === 'door' ? String(lookRecordsOf(paintPart, (paintLook?.[paintPart] ?? decorLookStart(paintPart)).climate)) : '',   // HOME-LOOK (AUDIT): a family's count answered
     view?.rent ? `${view.rent.due}:${view.rent.busy ? 1 : 0}${view.rent.loaded ? 1 : 0}${view.rent.finding ? 1 : 0}:${(view.rent.rows ?? []).map((r) => `${rentKeyOf(r)}:${r.offer ? `${r.offer.price}.${r.offer.taken ? 1 : 0}.${r.offer.listed ? 1 : 0}.${r.offer.until ?? ''}` : '-'}`).join(',')}` : ''].join('|');   // HOME-RENT (RENT-FRESH, RENT-ORPHANS: read, and still finding - each changes what the view says)   // DECOR-ROOMS: the tabs, and the one chosen; HOME-DOORS: the doorways free
@@ -1514,10 +1544,10 @@ const DECOR_BAR_ICONS = Object.freeze({ place: 'place', turnLeft: 'turn-left', t
   smaller: 'smaller', bigger: 'bigger', grid: 'grid', preview: 'decorate', catalog: 'list', back: 'back' });
 /** MENU-ORDER: THE BAR'S LEGEND - each key's name and what presses it, a pair a line (a finger's two: the stick and
  *  Fly, and the look). DECOR-FIGURE: `sized` false tells no Size key. */
-export function decorBarKeys(touch, sized = true) {
+export function decorBarKeys(touch, sized = true, grounded = false) {
   if (touch) return [['Fly', t('decor.bar.keys.flyTouch', 'the stick, and hold Fly up or Fly down')], ['Look', t('decor.bar.keys.lookTouch', 'drag: the piece stands where you look')]];
   return [['Fly', t('decor.bar.keys.fly', 'walk keys, Jump up, Crouch down, Run faster')], ['Look', t('decor.bar.keys.look', 'mouse')],
-    ['Turn', t('decor.bar.keys.turn', 'wheel or Turn Left/Right (Shift for fine turns; turn a picture half round to flip it)')], ['Raise/lower', t('decor.bar.keys.raise', 'Float Up/Down')],
+    ['Turn', t('decor.bar.keys.turn', 'wheel or Turn Left/Right (Shift for fine turns; turn a picture half round to flip it)')], ...(grounded ? [] : [['Raise/lower', t('decor.bar.keys.raise', 'Float Up/Down')]]),
     ['Nudge', t('decor.bar.keys.nudge', 'Numpad 4, 6, 8 and 2 (Shift or Ctrl for fine steps)')],   // NUDGE
     ...(sized ? [['Size', '- and =']] : []), ['Grid', '/'], ['Place', t('decor.bar.keys.place', 'click or Interact')], ['Back', t('decor.bar.keys.back', 'right click or Escape')]];
 }
@@ -1542,7 +1572,7 @@ export function createDecorBar({ on, touch = false, doc = document }) {
   // DECOR-FIGURE: a piece that takes no size step (one of Daggerfall's people) is told no Size key. MENU-ORDER: a legend,
   // a key's name and then what presses it
   const keys = el('div', 'dfdecor-bar-keys');
-  const drawKeys = (sized) => keys.replaceChildren(...decorBarKeys(touch, sized).map(([name, how]) => {
+  const drawKeys = (sized, grounded = false) => keys.replaceChildren(...decorBarKeys(touch, sized, grounded).map(([name, how]) => {
     const k = el('span', 'dfdecor-key');
     k.append(el('b', '', `${name}:`), el('span', '', ` ${how}`));
     return k;
@@ -1606,7 +1636,7 @@ export function createDecorBar({ on, touch = false, doc = document }) {
   let alive = true;
   return {
     root,
-    show({ name, price, priceText = null, why: whyText = null, snap = false, sized = true, preview: frozen = false, browse = false, draft = false, count = null, cap = null, rest: restWord = null }) {
+    show({ name, price, priceText = null, why: whyText = null, snap = false, sized = true, grounded = false, preview: frozen = false, browse = false, draft = false, count = null, cap = null, rest: restWord = null }) {
       if (!alive) return;
       const tail = priceText != null ? priceText : decorPriceText(price);
       const w = tail ? `${name} - ${tail}` : String(name ?? '');
@@ -1614,7 +1644,7 @@ export function createDecorBar({ on, touch = false, doc = document }) {
       const n = Number.isSafeInteger(count) && Number.isSafeInteger(cap) ? `${count} of ${cap}` : '';
       if (tally.textContent !== n) tally.textContent = n;
       // DECOR-FIGURE: one of Daggerfall's people stands at its own size - no Smaller, no Bigger, no Size key told
-      if (!browse && !!smaller.hidden === sized) { smaller.hidden = !sized; bigger.hidden = !sized; drawKeys(sized); }
+      if (!browse && (!!smaller.hidden === sized || !!raise.hidden !== grounded)) { smaller.hidden = !sized; bigger.hidden = !sized; drawKeys(sized,grounded); }
       catalog.hidden = !browse;
       rest.hidden = !browse || !restWord;   // REST-GUEST: the owner's own home alone
       if (restWord && rest.textContent !== restWord) rest.textContent = restWord;
@@ -1622,6 +1652,7 @@ export function createDecorBar({ on, touch = false, doc = document }) {
       discard.hidden = !draft;
       for (const n of flightBtns) n.hidden = browse ? true : n.hidden;
       if (!browse) for (const n of [place, turnLeft, turnRight, raise, lower, ...nudges, grid, preview]) n.hidden = false;
+      if (grounded) raise.hidden = lower.hidden = true;
       for (const s of seps) s.hidden = !!browse;
       const y = whyText ?? '';
       if (why.textContent !== y) why.textContent = y;

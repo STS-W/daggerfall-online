@@ -88,6 +88,9 @@ import { createDecorDoorways, decorDoorwaysFree, decorDoorwayAimed, decorDoorFit
 import { writeDecalQuad, clearDecalQuad, DECAL_FLOATS } from '../../combat/blood/bloodDecals.js';   // HOME-DOORS: the doorways' marks, on the decal pass
 import { rentRoomsView, rentAnchorOfRoom } from '../../systems/homeRent.js';   // HOME-RENT: the owner's rooms, offered to rent
 import { goldSum, EMPIRE_ACCOUNT_WORDS } from '../../systems/homeWords.js';   // AUDIT HOME-PRICE E4: the rent's sums and account, as the door says them
+import { gardenMound, SOIL_TEXTURE } from '../gardenMound.js';
+import { posedSpots } from '../../net/farmLaw.js';
+import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../../net/farmAnimals.js';
 import { createDecorPlacer, decorEntrySized, decorYardEntry, decorHungFoot, decorNudgeStep, DECOR_TURN_STEP, DECOR_TURN_FINE, DECOR_RAISE_STEP, DECOR_RAISE_FINE, DECOR_NUDGE_STEP, DECOR_NUDGE_FINE, DECOR_GRID, wrapTurn } from '../../systems/decor/decorPlacer.js';   // DECOR-FIGURE: whether a piece takes a size step; NUDGE: the level push
 import { createDecorButton, createDecorPanel, createDecorBar, createDecorHotbar, decorWhyNot } from '../../ui/decorPanel.js';
 import { DecisionBoxWindow } from '../../ui/decisionBox.js';
@@ -877,6 +880,7 @@ export function createDecorTool(deps) {
     const r = deps.room?.();
     const s = ensureScan();
     const list = roomList();   // DECOR-ROOMS
+    const farm = deps.farmEditor?.();
     return {
       placed: roomPieces().map((piece) => {
         const known = catalogued(piece);
@@ -904,7 +908,10 @@ export function createDecorTool(deps) {
       count: pool.size(),
       cap: capHere(r),
       doorways: freeDoorways()?.length ?? null,   // HOME-DOORS: how many doorways a door may hang in, once found
-      livestock: deps.livestock?.() ?? null, garden: deps.garden?.() ?? null, paint: deps.look?.() ?? null,   // HOME-LOOK: the house outside, to paint - or null
+      garden: farm ? size => beginFarm(farm,{size}) : null,
+      livestock: farm?.canBuy ? species => beginFarm(farm,{species}) : null,
+      farmMoves: farm?.moves ?? [], moveFarm: spec => beginFarm(farm,spec),
+      paint: deps.look?.() ?? null,   // HOME-LOOK: the house outside, to paint - or null
       rent: rentView(r),   // HOME-RENT: an online home's rooms to rent, or null
     };
   }
@@ -1076,12 +1083,26 @@ export function createDecorTool(deps) {
   /** A new piece from the catalogue, or (DECOR1e) `editing`, a placed piece moved - its own id, turn, scale, light and
    *  storage; its size, when the scan has not read it yet, is what it was priced at. `pose` starts a new piece at a
    *  turn and a scale (a duplicate) without moving the one it was copied from. */
+  function beginFarm(editor, spec) {
+    const animal = FARM_ANIMALS[spec.species];
+    const entry = {
+      key: 'farm',
+      kind: 'flat',
+      flat: animal?.picture ?? SOIL_TEXTURE,
+      name: spec.name ?? animal?.name ?? t('farm.gardenSize','{count}-spot garden',{count:spec.size}),
+      farm: spec,
+      editor,
+    };
+    const from = spec.from;
+    beginPlacing(entry, null, from ? { rot: [from.yaw ?? 0, 0, 0], scale: from.scale ?? 1 } : null);
+  }
+
   function beginPlacing(catalogueEntry, editing = null, pose = null) {
     const s = ensureScan();
     const yard = !!deps.room?.()?.yard;   // HOME-YARD: outside, nothing is held and no piece carries a light of its own (YARD-LIGHT: a lamp lights as the town's)
     const entry0 = editing ? { ...catalogueEntry, light: editing.light ?? null, storage: !!editing.storage, station: editing.station ?? null } : catalogueEntry;   // AUDIT HOME-STATIONS S1: a moved station stays one
     const entry = yard ? decorYardEntry(entry0) : entry0;   // YARD-WALLS: a picture hung on a wall where it can be
-    const free = entry.kind === 'own' || entry.guild != null;   // DECOR2a: the player's own item - no price, whatever its size; GUILD-SHOP: nor the guild's own piece (its silver was paid)
+    const free = !!entry.farm || entry.kind === 'own' || entry.guild != null;   // DECOR2a: the player's own item - no price, whatever its size; GUILD-SHOP: nor the guild's own piece (its silver was paid)
     // a move, and a duplicate, already paid for a size: the scan may not have reached it yet
     const priced = editing ?? (Number.isSafeInteger(pose?.paid) && pose.paid > 0 && pose.scale > 0 ? pose : null);
     const radius = free ? null : s.radiusOf(catalogueEntry) ?? (priced ? priced.paid / (DECOR_PRICE_PER_METRE * priced.scale) : null);
@@ -1099,6 +1120,12 @@ export function createDecorTool(deps) {
     if (editing || pose?.through || pose?.hotbar) holdDecorEscape();   // Escape back to the flight must not free the look
     if (entry.mount) {   // DECOR2c: the picture itself hangs where it will hang
       askGhostArt(placing);
+    } else if (entry.farm && !entry.farm.species) {
+      placing.placer = createDecorPlacer(entry, { free, from: placing.pose });
+      placing.soil = renderer?.createMesh?.(gardenMound());
+      Promise.resolve(deps.getTexture?.(SOIL_TEXTURE[0]))
+        .then(() => deps.uploadRecord?.(...SOIL_TEXTURE))
+        .catch(() => {});
     } else if (entry.model == null) {
       const p = placing;
       if (entry.hangs) askGhostArt(p);   // YARD-WALLS: and the picture it hangs as on a wall
@@ -1715,6 +1742,7 @@ export function createDecorTool(deps) {
     if (p?.lifted && p.editing) pool.hold?.(p.editing.id, false);
     placing = null;
     flyHeld.clear();
+    if (p?.soil) renderer?.destroyMesh?.(p.soil);
     if (p?.batch) renderer?.destroyBillboardBatch?.(p.batch);
     if (p?.decal) renderer?.destroyDecalBatch?.(p.decal);   // DECOR2c
     if (p?.marks) renderer?.destroyDecalBatch?.(p.marks);   // HOME-DOORS
@@ -1731,6 +1759,28 @@ export function createDecorTool(deps) {
     if (!p || p.busy || !p.piece) return false;
     const r = deps.room?.();
     if (!r) { endPlacing(); return false; }
+    if (p.entry.farm) {
+      if (p.entry.editor.why(p.entry.farm, p.piece)) return false;
+      p.busy = true;
+      try {
+        const answer = await p.entry.editor.save(p.entry.farm, p.piece);
+        if (answer !== true) {
+          p.refused = { at: now(), text: answer };
+          return false;
+        }
+        if (placing === p) {
+          const eye = [...p.fly];
+          endPlacing();
+          if (draftDirty()) beginBrowse(eye);
+        }
+        return true;
+      } catch {
+        p.refused = { at: now(), text: t('farm.unanswered', 'The home service did not answer.') };
+        return false;
+      } finally {
+        p.busy = false;
+      }
+    }
     if (p.editing) return commitMove(p, r);
     if (p.entry.kind === 'own') return commitOwn(p, r);
     const price = p.piece.paid;
@@ -2397,6 +2447,11 @@ export function createDecorTool(deps) {
       if (!p.door && p.placer) p.piece = p.placer.pieceAt(p.lock.point, origin, p.id, p.lock.normal, p.lock.yaw);
     } else if (p.door) doorFrame(p, origin, cam);   // HOME-DOORS: fitted into the doorway looked at, never where the eye meets a surface
     else p.piece = p.placer ? p.placer.pieceAt(hit.point, origin, p.id, hit.normal, cam.yaw) : null;   // DECOR2c: a mount reads the surface
+    if (p.piece && p.entry.farm) {
+      const y = p.entry.editor.ground(origin[0] + p.piece.pos[0], origin[2] + p.piece.pos[2]);
+      if (Number.isFinite(y)) p.piece.pos[1] = y - origin[1];
+      else p.piece = null;
+    }
     if (p.decal && p.art) {   // DECOR2c: the ghost hangs where the mount will - or, with nothing to hang on, nowhere
       const quad = p.piece && (p.entry.mount || p.piece.hung) ? decorMountQuad(p.piece, origin, { w: p.art.w * p.piece.scale, h: p.art.h * p.piece.scale }) : null;   // YARD-WALLS: hung on a wall
       renderer?.writeDecalSlot?.(p.decal, 0, decorMountFloats(quad));
@@ -2404,9 +2459,10 @@ export function createDecorTool(deps) {
     const price = p.door && p.piece ? p.piece.paid : p.placer ? p.placer.price() : null;   // HOME-DOORS: a door's price is its fit's
     const edit = p.editing && p.placer ? decorEditPrice(p.radius, p.editing, p.door && p.piece ? p.piece.scale : p.placer.state().scale) : null;
     bar?.show({
-      name: p.editing ? `Moving ${p.entry.name}` : p.entry.name, price, priceText: edit ? decorEditText(edit) : p.entry.guild != null ? guildStockText(p.entry, guildPieceLeft(p.entry, roomPieces())) : p.free ? 'free' : null,   // GUILD-SHOP: what is left of the guild's stock
+      name: p.editing ? `Moving ${p.entry.name}` : p.entry.name, price, priceText: p.entry.farm?.species && !p.entry.farm.slot ? LIVESTOCK_PRICE + ' gold' : edit ? decorEditText(edit) : p.entry.guild != null ? guildStockText(p.entry, guildPieceLeft(p.entry, roomPieces())) : p.free ? 'free' : null,   // GUILD-SHOP: what is left of the guild's stock
       count: pool.size(), cap: capHere(deps.room?.()),
       snap: !!p.placer?.state().snap, why: placingWhy(p, price),
+      grounded: !!p.entry.farm,
       sized: decorEntrySized(p.entry), preview: !!p.lock,   // DECOR-FIGURE: no Smaller or Bigger for one of Daggerfall's people
     });
     if (p.batch && p.piece && p.flatSize) {
@@ -2486,6 +2542,7 @@ export function createDecorTool(deps) {
       return decorDoorAimLine(free.length);
     }
     if (!p.piece) return p.entry.mount ? DECOR_MOUNT_NO_SURFACE : 'It cannot stand there.';
+    if (p.entry.farm) return p.entry.editor.why(p.entry.farm,p.piece);
     const lotWhy = whyNotHere(p) ?? null;   // HOME-YARD: the lot; SEAT-HALL: the Charter Room
     if (lotWhy) return lotWhy;
     if (p.editing) {   // a move is never refused for the room's count; a resize may be for the gold
@@ -2509,7 +2566,18 @@ export function createDecorTool(deps) {
   /** The piece being placed, drawn where it will stand (a model; a flat is `batches`). */
   function draw(r = renderer, texRemap = null) {
     const p = placing;
-    if (!p || p.suspended || !p.piece || p.entry?.model == null) return false;
+    if (!p || p.suspended || !p.piece) return false;
+    if (p.soil) {
+      const origin = deps.origin(),
+        sc = p.piece.scale;
+      for (const [dx, dz] of posedSpots(p.entry.farm.size, { yaw: p.piece.rot[0], scale: sc })) {
+        const x = origin[0] + p.piece.pos[0] + dx,
+          z = origin[2] + p.piece.pos[2] + dz;
+        r?.drawMesh?.(p.soil, trs(x, p.entry.editor.ground(x, z), z, 0, 0, 0, sc, sc, sc));
+      }
+      return true;
+    }
+    if (p.entry?.model == null) return false;
     const m = modelFor(p.entry.model);
     if (!m || !inLaw(m.gpu, texRemap)) return false;   // AUDIT 05b A5: in the host's law first
     r?.drawMesh?.(m.gpu, decorMatrix(p.piece, deps.origin?.() ?? [0, 0, 0]), texRemap);

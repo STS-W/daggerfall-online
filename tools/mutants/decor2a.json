@@ -355,8 +355,8 @@
   {
     "name": "DECOR2a-gold-asked-for-ones-own",
     "file": "src/scenes/decor/decorTool.js",
-    "old": "    const free = entry.kind === 'own' || entry.guild != null;",
-    "new": "    const free = entry.guild != null;",
+    "old": "    const free = !!entry.farm || entry.kind === 'own' || entry.guild != null;",
+    "new": "    const free = !!entry.farm || entry.guild != null;",
     "tests": [
       "test/systems/decor2a.test.js"
     ]

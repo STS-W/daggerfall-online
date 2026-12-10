@@ -1,4 +1,6 @@
 import { test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
 import { BAG_TEMPLATE } from '../../src/net/bagLaw.js';
 import assert from 'node:assert/strict';
 import { PROF_XP_MAX, STORES_MAX, xpForRank } from '../../src/net/professionLaw.js';
@@ -7,6 +9,34 @@ import { standService, T0 } from '../accountDb.mjs';
 import { farmProperty, farmSpot } from '../../src/net/farmLaw.js';
 
 const DAY_S = 86_400;
+test('existing livestock cooldowns lose one day while planted crops keep their deadline', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('CREATE TABLE home_crop_picks(slot TEXT, ready_at INTEGER)');
+    const now = db.prepare('SELECT unixepoch() AS t').get().t;
+    const insert = db.prepare('INSERT INTO home_crop_picks VALUES (?,?)');
+    for (const [slot, remaining] of [
+      ['animal-sheep', DAY_S / 2],
+      ['stock', 2 * DAY_S],
+      ['bed1', 3 * DAY_S],
+      ['crop8', DAY_S],
+      ['animal-pig', -1],
+    ])
+      insert.run(slot, now + remaining);
+    db.exec(
+      readFileSync(new URL('../../server-account/migrations/0239_livestock_respawn.sql', import.meta.url), 'utf8'),
+    );
+    assert.deepEqual(
+      db
+        .prepare('SELECT ready_at FROM home_crop_picks ORDER BY rowid')
+        .all()
+        .map((r) => r.ready_at - now),
+      [-DAY_S / 2, DAY_S, 3 * DAY_S, DAY_S, -1],
+    );
+  } finally {
+    db.close();
+  }
+});
 const apple = { group: 'UselessItems2', templateIndex: 1608, stackCount: 3 };
 const rose = { group: 'PlantIngredients1', templateIndex: 19, stackCount: 1 };
 
@@ -322,7 +352,7 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
   assert.deepEqual(finalPicks.map((r) => r.body.xp).sort(), [0, 1]);
 });
 
-test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried knife, and return after three real days', async (t) => {
+test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried knife, and return after two real days', async (t) => {
   let now = T0;
   t.mock.method(Date, 'now', () => now * 1000);
   const { env, call, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
@@ -346,9 +376,9 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
   const save = recordOf(env, character);
   layRecord(env, character, { ...save, items: [{ group: 'UselessItems2', templateIndex: 603, currentCondition: 3 }] });
   const first = (await act(skin)).body;
-  assert.equal(first.material, 'cloth:wool');
+  assert.equal(first.material, 'hide:boar');
   assert.equal(first.extra, 'food:meat');
-  assert.equal(first.ready, now + 3 * DAY_S);
+  assert.equal(first.ready, now + 2 * DAY_S);
   assert.equal(recordOf(env, character).items[0].currentCondition, 2);
   assert.equal((await act(skin)).body.error, 'animal-resting');
   const read = () => call('/v1/homes/town', { mapId }, other.secret);
@@ -363,9 +393,36 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
   assert.deepEqual(bought.plants.stock, [{ species: 'chicken', offset: [4, 5] }]);
   assert.equal(recordOf(env, character).goldPieces, save.goldPieces - 200);
   assert.equal((await act(buy)).body.error, 'bad-stock-site');
+  env.DB._raw
+    .prepare("UPDATE prof_tracks SET spec100='butcher' WHERE profession='hunting' AND char_id=?")
+    .run(character);
+  const capMeat = env.DB._raw.prepare("UPDATE prof_stores SET qty=? WHERE material='food:meat' AND char_id=?");
+  capMeat.run(STORES_MAX - 1, character);
+  assert.equal((await act({ ...skin, slot: 'stock' })).body.error, 'stores-full');
+  assert.equal(recordOf(env, character).items[0].currentCondition, 2);
+  capMeat.run(1, character);
   const chicken = (await act({ ...skin, slot: 'stock' })).body;
+  assert.deepEqual(chicken.goods, [
+    { material: 'food:meat', qty: 2 },
+    { material: 'food:egg', qty: 1 },
+  ]);
+  const move = {
+    action: 'move-farm',
+    slot: 'stock',
+    plant: 0,
+    from: { offset: [4, 5] },
+    offset: [6, 2],
+    yaw: 180,
+    scale: 1.25,
+  };
+  assert.deepEqual((await act(move)).body.plants.stock, [
+    { species: 'chicken', offset: [6, 2], yaw: 180, scale: 1.25 },
+  ]);
+  assert.equal((await act(move)).body.error, 'farm-changed');
+  assert.equal((await act({ ...skin, slot: 'stock' })).body.error, 'animal-resting');
+  assert.equal(recordOf(env, character).goldPieces, save.goldPieces - 200);
   assert.equal(chicken.material, 'food:meat');
-  assert.equal(chicken.extra, undefined);
+  assert.equal(chicken.extra, 'food:egg');
   assert.equal(chicken.xp + first.xp, 3);
   now = first.ready - 1;
   assert.equal((await act({ ...skin, ready: first.ready })).body.error, 'animal-resting');
@@ -412,4 +469,11 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   assert.equal(sow.status, 200);
   const status = (await act({ action: 'status' })).body;
   assert.equal(status.beds[0].spots[0].ready - status.now, 6 * DAY_S);
+  const move = { action: 'move-farm', slot: 'bed1', from: { offset: [8, 3] }, offset: [9, 16], yaw: 90, scale: 1.5 };
+  assert.equal((await act({ ...move, offset: [8, 6] })).body.error, 'bad-garden-site');
+  assert.equal((await act(move)).status, 200);
+  assert.equal((await act(move)).body.error, 'farm-changed');
+  const after = (await act({ action: 'status' })).body.beds[0];
+  assert.deepEqual(after.spots, status.beds[0].spots);
+  assert.deepEqual([after.size, after.scale, after.yaw, after.offset], [1, 1.5, 90, [9, 16]]);
 });

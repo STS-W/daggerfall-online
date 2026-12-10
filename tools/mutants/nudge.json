@@ -29,8 +29,8 @@
   {
     "name": "NUDGE-unapplied",
     "file": "src/systems/decor/decorPlacer.js",
-    "old": "      x = round(x + s.nudge[0], 3); // NUDGE: the owner's push, after the wall's clearance - so it may clip\n      z = round(z + s.nudge[1], 3);\n      return decorPieceOf({",
-    "new": "      return decorPieceOf({",
+    "old": "      x = round(x + s.nudge[0], 3); // NUDGE: the owner's push, after the wall's clearance - so it may clip\n      z = round(z + s.nudge[1], 3);\n      const piece = {",
+    "new": "      const piece = {",
     "tests": [
       "test/systems/decor/nudge.test.js"
     ]

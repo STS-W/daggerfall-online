@@ -121,6 +121,7 @@ export const decorHangs = (entry) =>
   Array.isArray(entry?.flat) &&
   !entry.item &&
   !entry.mount &&
+  !entry.farm &&
   entry.kind !== 'own' &&
   !decorIsFigure(entry) &&
   !isNatureArchive(entry.flat[0]);
@@ -333,7 +334,7 @@ export function createDecorPlacer(entry, { radius = null, box = null, from = nul
       }
       x = round(x + s.nudge[0], 3); // NUDGE: the owner's push, after the wall's clearance - so it may clip
       z = round(z + s.nudge[1], 3);
-      return decorPieceOf({
+      const piece = {
         id,
         model: entry.model ?? null,
         flat: entry.flat ? [entry.flat[0], entry.flat[1]] : null,
@@ -345,7 +346,9 @@ export function createDecorPlacer(entry, { radius = null, box = null, from = nul
         storage: !!entry.storage,
         paid,
         ...(entry.station ? { station: entry.station } : {}), // AUDIT HOME-STATIONS S1: a moved station keeps its craft
-      });
+      };
+      // Surveyed fields can extend beyond the furniture bound. Their complete footprint is checked by farmSiteClear.
+      return entry.farm ? piece : decorPieceOf(piece);
     },
   };
 }

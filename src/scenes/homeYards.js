@@ -64,8 +64,11 @@ import { pickActivatableHit } from '../player/activate.js';
 import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
-import { gardenFoot, gardenSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
-import { FARM_ANIMALS, LIVESTOCK_PRICE, animalFoot, livestockRoom } from '../net/farmAnimals.js';
+import { GARDEN_SLOTS, farmProperty, farmPose, posedSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
+import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
+import { walletReserve } from '../net/realm/realmGoldLaw.js';
+import { farmFootprint, farmSiteClear, sameFarmPose, withoutFarmPiece } from '../net/farmSite.js';
+import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { nearbyCrops } from './farmPlots.js';
 import { DECOR_YARD_CAP, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
 import { homeLookRecords } from '../world/homeLook.js';   // HOME-LOOK (AUDIT): the styles a roof's or a door's family holds
@@ -1157,10 +1160,11 @@ export function createHomeYards(deps) {
   /** THE OWNER'S YARD the player stands on (or near), in this frame - or null. AUDIT GUILD-YARD C1: of the kept yards
    *  under the feet (a home's owner who keeps a hall beside it stands on two lots between them), the one whose lot holds
    *  them (not only within YARD_NEAR of it), then whose house stands nearest them - never the first the town stood. */
-  function ownYardHere(feet = deps.feet?.(), personal = false) {
+  function ownYardHere(feet = deps.feet?.(), personal = false, parcel = null) {
     if (!feet || !deps.outside?.() || deps.heard?.() === false) return null;   // AUDIT WD3 R6: nor furnished
     let best = null, bestRank = Infinity;
     for (const y of yards.values()) {
+      if (parcel && (y.mapId !== parcel.map || y.bk !== parcel.bk)) continue;
       const home = deps.homes?.homeAt?.(y.mapId, y.bk) ?? null;
       if (personal && (!home?.own || home.hall)) continue;
       if (!homeOutsideKept(home)) continue;   // GUILD-YARD: its owner's, or a keeper's of the guild whose hall it is
@@ -1172,7 +1176,9 @@ export function createHomeYards(deps) {
       if (rank >= bestRank) continue;
       if (personal) {
         const candidate = yardContext(y, home);
-        if (yardWhyNot([x, candidate.lot.y, z], candidate.lot, candidate.others, [], candidate.roads, candidate.lines)) continue;
+        // Authored crop rows can cross painted path tiles. Building footprints still exclude indoor ground.
+        const field = inField(candidate.lot.fields,x,z);
+        if (yardWhyNot([x, candidate.lot.y, z], candidate.lot, candidate.others, [], field ? [] : candidate.roads, field ? [] : candidate.lines)) continue;
         best = candidate;
       } else best = { y, home };
       bestRank = rank;
@@ -1199,8 +1205,8 @@ export function createHomeYards(deps) {
     return { yard: y, lot, others, lines, roads: yardRoadsOf(p, y.frame.at, lot), hall: !!home.hall };   // FB1001 ROAD-LOT: the road under the lot; GUILD-YARD: a hall's
   }
   // The decorator opens near a lot as well. Gathering requires feet on eligible ground inside it.
-  function personalYardAt(feet = deps.feet?.()) {
-    return ownYardHere(feet,true)?.yard ?? null;
+  function personalYardAt(feet = deps.feet?.(), parcel = null) {
+    return ownYardHere(feet,true,parcel)?.yard ?? null;
   }
   /** YARD-JOINED: the owner's other homes whose lots meet yard `y`'s (overlap or touch) - building key -> `{ walls }` in
    *  y's frame. A home's alone: never a guild's hall, and never a turned or a lone lot. */
@@ -1301,86 +1307,104 @@ export function createHomeYards(deps) {
     lot: lotQuadsHere,   // FB1001 ROAD-LOT: the edge along the road's side; YARD-BORDER: and along the midline
     yardCap: DECOR_YARD_CAP,
     // HOME-LOOK: the house's outside, painted from the yard's panel
-    livestock: () => cur && !cur.hall && deps.homes?.farm && deps.realm?.() ? buyLivestock : null,
-    garden: () => cur && !cur.hall && deps.homes?.farm ? placeGarden : null,
+    farmEditor,
     look: () => (cur && deps.look ? lookDoor(cur.yard) : null),
   });
 
-  let placingGarden = false;
-  async function placeGarden(size) {
-    if (placingGarden || !cur || cur.hall || !gardenSpots(size).length) return false;
+  function farmEditor() {
+    if (!cur || cur.hall || !deps.homes?.farm) return null;
     const { yard, lot, others, roads, lines } = cur;
-    const home = deps.homes.homeAt(yard.mapId, yard.bk),
-      origin = originOf(yard);
-    if (!home?.own) return false;
-    const point = deps.farmAim?.() ?? deps.feet?.();
-    if (!point) return false;
-    const offset = [point[0] - origin[0], point[2] - origin[2]].map((v) => Math.round(v * 100) / 100);
-    const why = yardWhyNot([offset[0], point[1] - origin[1], offset[1]], lot, others, gardenFoot(size), roads, lines);
-    const plants = home.plants ?? {};
-    const targets = nearbyCrops(entryOf(yard), point, deps.translation(yard.px, yard.py));
-    const blocked = gardenSpots(size).some(
-      ([dx, dz]) =>
-        !livestockRoom([offset[0] + dx, offset[1] + dz], SOIL_RADIUS, null, plants, yard.pool.list()) ||
-        targets.some((n) => {
-          const at = n.at();
-          return (
-            Math.hypot(point[0] + dx - at[0], point[2] + dz - at[2]) <
-            SOIL_RADIUS + (FARM_ANIMALS[n.species]?.radius ?? SOIL_RADIUS)
-          );
-        }),
-    );
-    if (why || blocked) return why || 'The soil needs clear ground away from other plants, livestock and furniture.';
-    placingGarden = true;
-    try {
-      const answer = await deps.homes.farm(yard.mapId, yard.bk, { action: 'place-garden', offset, size });
-      if (!answer?.ok) return deps.refusal?.(answer?.error) || 'Could not place a garden.';
-      deps.say?.('Garden placed. Interact with a dirt mound to plant.');
-      return true;
-    } catch {
-      return 'The home service did not answer.';
-    } finally {
-      placingGarden = false;
-    }
-  }
-
-  let buying = false;
-  async function buyLivestock(species) {
-    if (buying || !cur || cur.hall || !Object.hasOwn(FARM_ANIMALS, species)) return;
-    const { yard, lot, others, roads, lines } = cur;
-    const origin = originOf(yard),
-      feet = deps.feet?.(),
-      animal = FARM_ANIMALS[species];
-    if (!feet || personalYardAt(feet) !== yard) return deps.say?.('Stand on clear ground in your yard.');
-    const offset = [feet[0] - origin[0], feet[2] - origin[2]].map((v) => Math.round(v * 100) / 100);
-    const plots = deps.homes.homeAt(yard.mapId, yard.bk)?.plants ?? {};
-    const near = nearbyCrops(entryOf(yard), feet, deps.translation(yard.px, yard.py));
-    if (
-      yardWhyNot([offset[0], lot.y, offset[1]], lot, others, animalFoot(animal.radius), roads, lines) ||
-      !livestockRoom(offset, animal.radius, null, plots, yard.pool.list()) ||
-      near.some((n) => {
-        const at = n.at();
-        return Math.hypot(feet[0] - at[0], feet[2] - at[2]) < animal.radius + (FARM_ANIMALS[n.species]?.radius ?? 0.6);
-      })
-    )
-      return deps.say?.('Choose open ground away from buildings, crops, furniture and other animals.');
+    const home = () => deps.homes.homeAt(yard.mapId, yard.bk);
+    if (!home()?.own) return null;
+    const origin = originOf(yard);
+    const profile = farmProperty(yard.mapId, yard.bk, homeClaimLayout(yard.mapId));
+    const plants = home().plants ?? {};
+    const moves = [
+      ...GARDEN_SLOTS.filter((slot) => plants[slot]?.offset).map((slot) => ({
+        slot,
+        size: plants[slot].size ?? 4,
+        from: plants[slot],
+        name: 'Garden ' + slot.slice(3),
+      })),
+      ...(plants.stock ?? []).map((animal, plant) => ({
+        slot: 'stock',
+        plant,
+        species: animal.species,
+        from: animal,
+        name: FARM_ANIMALS[animal.species].name + ' ' + (plant + 1),
+      })),
+    ];
     const wallet = deps.wallet(deps.regionOf?.(yard) ?? 0);
-    if (wallet.gold < LIVESTOCK_PRICE) return deps.say?.('You need ' + LIVESTOCK_PRICE + ' gold to buy livestock.');
-    buying = true;
-    try {
-      const result = await deps.realm()({
-        reserve: () => wallet.pay(LIVESTOCK_PRICE),
-        needsAnswer: true,
-        call: (realm) => deps.homes.farm(yard.mapId, yard.bk, { action: 'buy-animal', species, offset, realm }),
-      });
-      deps.say?.(
-        result?.ok
-          ? animal.name + ' placed in your yard.'
-          : deps.refusal?.(result?.error) || 'Could not place livestock.',
-      );
-    } finally {
-      buying = false;
+    function why(spec, piece) {
+      if (cur?.yard !== yard || !home()?.own) return YARD_OFF_LOT;
+      const [x, , z] = piece.pos;
+      const pose = { ...spec, yaw: piece.rot[0], scale: piece.scale };
+      const lotWhy = yardWhyNot([x, lot.y, z], lot, others, farmFootprint(pose), roads, lines);
+      if (lotWhy) return lotWhy;
+      const saved = home().plants ?? {};
+      const old = spec.slot === 'stock' ? saved.stock?.[spec.plant] : saved[spec.slot];
+      if (spec.slot && (!old || !sameFarmPose(old, spec.from))) return t('farm.stale', 'This placement has changed. Reopen Decorate.');
+      const remaining = spec.slot ? withoutFarmPiece(saved, spec.slot, spec.plant) : saved;
+      const blocked = t('farm.clear', 'Choose clear ground away from other plants, livestock and furniture.');
+      if (!farmSiteClear([x, z], pose, profile, remaining, yard.pool.list())) return blocked;
+      const radius = (FARM_ANIMALS[spec.species]?.radius ?? SOIL_RADIUS) * pose.scale;
+      for (const [dx, dz] of spec.species ? [[0, 0]] : posedSpots(spec.size, pose)) {
+        const point = [origin[0] + x + dx, origin[1] + lot.y, origin[2] + z + dz];
+        for (const node of nearbyCrops(entryOf(yard), point, deps.translation(yard.px, yard.py))) {
+          if (node.bk === yard.bk && (node.slot === 'stock' || GARDEN_SLOTS.includes(node.slot))) continue;
+          const at = node.at();
+          if (
+            Math.hypot(point[0] - at[0], point[2] - at[2]) <
+            radius + (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1)
+          )
+            return blocked;
+        }
+      }
+      if (!spec.slot && !spec.species && GARDEN_SLOTS.every((slot) => saved[slot]?.offset))
+        return t('farm.full', 'All four gardens are placed.');
+      if (spec.species && !spec.slot && wallet.gold < LIVESTOCK_PRICE)
+        return t('farm.goldNeeded','You need {price} gold to buy livestock.',{price:LIVESTOCK_PRICE});
+      return null;
     }
+    async function save(spec, piece) {
+      const pose = { offset: [piece.pos[0], piece.pos[2]], ...farmPose({ yaw: piece.rot[0], scale: piece.scale }) };
+      const farm = (body) => deps.homes.farm(yard.mapId, yard.bk, body);
+      let answer;
+      if (spec.slot) {
+        const from = { offset: spec.from.offset, ...farmPose(spec.from) };
+        answer = await farm({
+          action: 'move-farm',
+          slot: spec.slot,
+          ...(spec.slot === 'stock' ? { plant: spec.plant } : {}),
+          from,
+          ...pose,
+        });
+      } else if (spec.species) {
+        answer = await deps.realm()({
+          reserve: walletReserve(wallet, LIVESTOCK_PRICE).reserve,
+          needsAnswer: true,
+          call: (realm) => farm({ action: 'buy-animal', species: spec.species, realm, ...pose }),
+        });
+      } else {
+        answer = await farm({ action: 'place-garden', size: spec.size, ...pose });
+      }
+      if (!answer?.ok) return deps.refusal?.(answer?.error) || t('farm.failedPlacement', 'Could not save this placement.');
+      deps.say?.(
+        spec.slot
+          ? t('farm.moved', 'Placement updated.')
+          : spec.species
+            ? t('farm.stockPlaced','{animal} placed in your yard.',{animal:FARM_ANIMALS[spec.species].name})
+            : t('farm.gardenPlaced', 'Garden placed. Interact with a dirt mound to plant.'),
+      );
+      return true;
+    }
+    return {
+      moves,
+      canBuy: !!deps.realm?.(),
+      why,
+      save,
+      ground: (x, z) => deps.farmGround?.(x, z) ?? origin[1] + lot.y,
+    };
   }
 
   /** HOME-LOOK (AUDIT): how many styles a roof's or a door's family holds in a climate (in the season's archive) - asked

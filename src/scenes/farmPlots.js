@@ -2,7 +2,7 @@ import { FARM_ANIMALS, farmSpecies } from '../net/farmAnimals.js';
 import { templateByIndex } from '../systems/item/itemTemplates.js';
 import { homeDecorShownHere } from '../systems/online/homeMute.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
-import { farmTown, farmHasSpot, canPlant, GARDEN_SLOTS, gardenSpots } from '../net/farmLaw.js';
+import { farmTown, farmHasSpot, canPlant, GARDEN_SLOTS, posedSpots } from '../net/farmLaw.js';
 import { makeBuildingKey } from '../systems/talk/talkTopics.js';
 
 export function cropPicture(material) {
@@ -101,25 +101,28 @@ export function blockCrops(map, homes, block, town, index = null, tag = null) {
       plants = home?.plants && homeDecorShownHere(home, map) ? home.plants : {};
     const owner = { key, farm, plants };
     const record = farm.record ?? (farm.block.endsWith('00.RMB') ? 6 : 0);
-    if (block.blockName === farm.block && makeBuildingKey(block.x, block.y, record) === key) {
-      for (const r of farm.crops) {
-        if (!native.has(r)) native.set(r, []);
-        native.get(r).push(owner);
-      }
-    }
-    if (/^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName) && farm.fields.includes(cell)) fields.push(owner);
+    const addNative = (r, slot) => {
+      if (!native.has(r)) native.set(r, []);
+      native.get(r).push({ ...owner, slot });
+    };
+    if (block.blockName === farm.block && makeBuildingKey(block.x, block.y, record) === key)
+      for (const r of farm.crops) addNative(r, 'crop' + r);
+    for (const slot of farm.patches ?? [])
+      if (slot.startsWith('plot' + cell + '_')) addNative(Number(slot.split('_')[1]), slot);
+    if (farm.fields.includes(cell)) fields.push({ ...owner, slot: 'field' + cell });
   }
   if (!native.size && !fields.length) return null;
   return (flat, x, y, z, n) => {
-    const field = fields.length > 0;
+    const field =
+      flat.farmPlant != null || (fields.length > 0 && !native.size && /^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName));
     if (field ? flat.archive !== 301 && !(flat.archive === 511 && flat.record === 22) : flat.archive !== 301)
       return null;
     const prefix = n == null ? 0 : block.dfBlock.rmbBlock.miscFlatObjectRecords.length;
-    if (!field && n != null && n >= prefix) return null;
     const slot = field ? 'field' + cell : 'crop' + flat.record;
     const plant = field ? (flat.farmPlant ?? (n == null ? null : n - prefix)) : (counts.get(slot) ?? 0);
     if (!field) counts.set(slot, plant + 1);
     for (const owner of field ? fields : (native.get(flat.record) ?? [])) {
+      const slot = owner.slot;
       if (plant != null && !farmHasSpot(owner.farm, slot, plant)) continue;
       if (plant != null) {
         const node = addTarget(index, map, owner.key, slot, plant, x, y, z);
@@ -144,7 +147,13 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = 
       const x = frame.at[0] + animal.offset[0],
         z = frame.at[2] + animal.offset[1],
         y = ground?.(x, z) ?? frame.at[1] + lot.y;
-      const farm = addTarget(index, map, key, 'stock', plant, x, y, z, animal.species);
+      const farm = addTarget(index, map, key, 'stock', plant, x, y, z, animal.species) ?? {
+        bk: key,
+        slot: 'stock',
+        plant,
+        species: animal.species,
+      };
+      Object.assign(farm, { scale: animal.scale ?? 1, mirror: Math.abs(animal.yaw ?? 0) > 90 });
       addFlat(info.picture[0], info.picture[1], x, y, z, { farm });
     }
     for (const id of GARDEN_SLOTS) {
@@ -152,11 +161,12 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = 
       if (!garden?.offset) continue;
       if (!Array.isArray(garden.offset)) continue;
       const [x, z] = garden.offset;
-      for (const [plant, [dx, dz]] of gardenSpots(garden.size).entries()) {
+      for (const [plant, [dx, dz]] of posedSpots(garden.size, garden).entries()) {
         const px = frame.at[0] + x + dx,
           pz = frame.at[2] + z + dz,
           py = ground?.(px, pz) ?? frame.at[1] + lot.y;
-        mound?.(px, py, pz);
+        if (garden.scale && garden.scale !== 1) mound?.(px, py, pz, garden.scale);
+        else mound?.(px, py, pz);
         const pic = plantedPicture(home.plants, id, plant);
         const farm = addTarget(index, map, key, id, plant, px, py, pz);
         if (!pic) continue;

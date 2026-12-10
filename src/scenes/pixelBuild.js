@@ -264,8 +264,10 @@ export function createPixelBuild(host) {
         if (isCoverFlat(archive, record, sib.size)) for (const c of centers) coverItems.push(...coverProxies(c, sib.size, { tree: g.natureSet.has(archive) && isTreeRecord(g.natureBase(archive), record) }));   // AUDIT TACT B2: a tree's trunk and crown
         continue;
       }
-      const size = plain;   // the record, uploaded (world/naturePicture.js)
-      const batch = renderer.createBillboardBatch(archive, record, size, centers);
+      const animal = farmCenter(centers[0]);
+      const scale = animal?.scale ?? 1;
+      const size = scale === 1 ? plain : {w: plain.w * scale, h: plain.h * scale};   // the record, uploaded (world/naturePicture.js)
+      const batch = renderer.createBillboardBatch(archive, record, animal?.mirror ? {...size,w:-size.w} : size, centers);
       registerFarmBatch(batch, centers);
       batch._box = flatBatchAabb(centers, size);   // EV3
       batch.sway = floraSwayOf(archive, g.natureSet, size.h);   // WIND3: the flora lean with the wind, nothing else does
@@ -1235,9 +1237,9 @@ export function createPixelBuild(host) {
     made.batches = batches;   // BUILD-FAIL1
     const forestGroups = new Map();   // PROF4: the nature groups' batches, by group - where a felled tree is sunk
     let soil = null;
-    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat,cropTargets,(x,y,z)=>{
+    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat,cropTargets,(x,y,z,scale=1)=>{
       soil ??= gardenMound();
-      addStatic(soil,trs(x,y,z,0,0,0),true);
+      addStatic(soil,trs(x,y,z,0,0,0,scale,scale,scale),true);
     },(x,z)=>surfaceHeightAt(samples,x,z));
     if (soil) { await getTexture(SOIL_TEXTURE[0]); uploadRecord(SOIL_TEXTURE[0],SOIL_TEXTURE[1]); }
     const coverItems = [];   // TACT1: the pixel's solid flats, pixel-local, the centres by reference (a felled tree sinks its own)
@@ -1861,7 +1863,8 @@ export function groupFlats(log, pics) {
   const groups = new Map(), wild = new Set(), places = new Array(log.length);
   for (let j = 0; j < log.length; j++) {
     const [archive, record] = drawnFlat(pics[j][0], pics[j][1]);
-    const k = `${archive}_${record}` + (farmCenter(log[j].c) ? '_farm' : '');
+    const farm = farmCenter(log[j].c);
+    const k = `${archive}_${record}` + (farm ? '_farm' + ((farm.scale??1)!==1 || farm.mirror ? '_'+farm.scale+'_'+Number(farm.mirror) : '') : '');
     let g = groups.get(k);
     if (!g) groups.set(k, (g = []));
     places[j] = [k, g.length];

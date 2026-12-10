@@ -46,7 +46,7 @@ test('PROF7 law: the ten hides (4.4, 655-664 in its order) - each its foes by DF
     ['hide:dragonling', 664, 'Dragonling Scale', 6, 'part:dragonscale', null, 'leather:hardened'],
     // PIN MOVED (FIELD BUGS 2026-10-20h DEX-HIDES): Daggerfall Enemy Expansion's three families the ten do not hold
     ['hide:wolf', 681, 'Wolf Pelt', 2, 'part:tooth', 'food:meat', 'leather:cured'],
-    ['hide:boar', 682, 'Boar Hide', 2, 'part:tooth', 'food:meat', 'leather:cured'],
+    ['hide:boar', 682, 'Rawhide', 2, 'part:tooth', 'food:meat', 'leather:cured'],
     ['hide:mudcrab', 683, 'Mudcrab Chitin', 1, null, 'food:meat', 'leather:cured'],
   ]);
   // the foes by DFU's own names (characters/mobile/mobileTypes.js, generated from DaggerfallUnityEnums.cs)

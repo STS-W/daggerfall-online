@@ -30,6 +30,7 @@
 import { haulKey, parseNodeKey, schoolSpots, SCHOOLS_PER_PIXEL, SCHOOL_R, pixelKey } from '../net/nodeLaw.js';
 import { FISH_KEY, actBand, storesFullIn, goneIn, fullWordsIn } from '../net/professionLaw.js';
 import { goodsWhere } from '../net/bagLaw.js'; // BAG1: where the haul went
+import { t } from '../systems/textManager.js';
 import { createFishAct } from '../systems/fishAct.js';
 import { FT, attributeAverage } from '../systems/foraging/foragingLaw.js';
 import {
@@ -371,12 +372,12 @@ export function fishKind({ book, host }) {
     start(n, plan, { entity, rank, specs, keyLabel }) {
       const target = castAt(host.eye());
       if (host.waterAt?.(target) === false || (host.waterY && castOverWater(target, host.waterY(target))))
-        return { refused: 'There is no water here to fish.' };
+        return { refused: t('farm.noWater', 'There is no water here to fish.') };
       const refusal = foragingActRefusal(FT.FishingNet, yardShore() ? ['water'] : null);
       if (refusal) return { refused: refusal };
       const g = host.ground();
       const parsed = parseNodeKey(n.key);
-      if (!g || parsed?.kind !== 'haul') return { refused: 'There is no water here to fish.' };
+      if (!g || parsed?.kind !== 'haul') return { refused: t('farm.noWater', 'There is no water here to fish.') };
       climates.set(n.key, g.climate);
       const act = createFishAct({
         rank: rank('fishing'),

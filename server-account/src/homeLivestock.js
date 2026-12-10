@@ -3,12 +3,12 @@ import {
   ANIMAL_REGROW_S,
   LIVESTOCK_PRICE,
   animalAt,
-  animalFoot,
+  livestockYield,
   wearFarmKnife,
-  livestockRoom,
 } from '../../src/net/farmAnimals.js';
-import { farmRects, inField, publicPlants } from '../../src/net/farmLaw.js';
-import { DECOR_YARD_CAP, DECOR_YARD_POS_MAX } from '../../src/net/decorLaw.js';
+import { farmSiteClear } from '../../src/net/farmSite.js';
+import { farmPose, publicPlants } from '../../src/net/farmLaw.js';
+import { DECOR_YARD_CAP } from '../../src/net/decorLaw.js';
 import { payFromSave } from '../../src/net/realm/realmGoldLaw.js';
 import { STORES_MAX, PROF_XP_MAX, harvestXp } from '../../src/net/professionLaw.js';
 import { scaleXp, xpPct } from '../../src/net/firmament/firmamentLaw.js';
@@ -27,29 +27,23 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
   const update = (set) => db.prepare(`UPDATE homes SET ${set}=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`);
   let steps, response, changeSave;
   if (buy) {
-    const offset = body.offset,
-      radius = animal.radius;
+    const offset = body.offset;
     if ((plots.stock?.length ?? 0) >= DECOR_YARD_CAP) return { error: 'stock-full' };
     const furniture = await db
       .prepare('SELECT place FROM home_decor WHERE map_id=? AND building_key=? AND yard=1')
       .bind(map, key)
       .all();
     if (
-      !livestockRoom(
+      !farmSiteClear(
         offset,
-        radius,
+        { species, scale: body.scale, yaw: body.yaw },
         profile,
         plots,
         furniture.results.map((p) => JSON.parse(p.place)),
-      ) ||
-      animalFoot(radius).some(([dx, dz]) => {
-        const x = offset[0] + dx,
-          z = offset[1] + dz;
-        return Math.max(Math.abs(x), Math.abs(z)) > DECOR_YARD_POS_MAX && !inField(farmRects(profile), x, z);
-      })
+      )
     )
       return { error: 'bad-stock-site' };
-    (plots.stock ??= []).push({ species, offset });
+    (plots.stock ??= []).push({ species, offset, ...farmPose(body) });
     steps = [update('farm_plots').bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots), mustChange(db)];
     changeSave = (save) => (payFromSave(save, LIVESTOCK_PRICE, home.region) ? null : 'realm-gold');
     response = { plants: publicPlants(plots) };
@@ -83,17 +77,19 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
         .bind(...location, ready, due),
       mustChange(db),
     ];
-    for (const good of animal.goods) {
+    const goods = livestockYield(species, track.specs);
+    for (const { material: good, qty } of goods) {
       const held = await storeOf(db, player.id, character, good);
-      if (held.own + held.bought + (held.gold ?? 0) + (held.loose ?? 0) >= STORES_MAX) return { error: 'stores-full' };
+      if (held.own + held.bought + (held.gold ?? 0) + (held.loose ?? 0) + qty > STORES_MAX)
+        return { error: 'stores-full' };
       steps.push(
         db
           .prepare(
             `INSERT INTO prof_stores(player,char_id,material,origin,qty)
-        SELECT ?1,?2,?3,'own',1 WHERE (SELECT COALESCE(SUM(qty),0) FROM prof_stores WHERE player=?1 AND char_id=?2 AND material=?3) < ?4
-        ON CONFLICT(player,char_id,material,origin) DO UPDATE SET qty=qty+1`,
+        SELECT ?1,?2,?3,'own',?5 WHERE (SELECT COALESCE(SUM(qty),0) FROM prof_stores WHERE player=?1 AND char_id=?2 AND material=?3) <= ?4-?5
+        ON CONFLICT(player,char_id,material,origin) DO UPDATE SET qty=qty+excluded.qty`,
           )
-          .bind(player.id, character, good, STORES_MAX),
+          .bind(player.id, character, good, STORES_MAX, qty),
         mustChange(db),
       );
     }
@@ -113,8 +109,9 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
       now: nowS,
       xp,
       material: animal.goods[0],
-      qty: 1,
-      ...(animal.goods[1] ? { extra: animal.goods[1], extraQty: 1 } : {}),
+      qty: goods[0].qty,
+      goods,
+      ...(goods[1] ? { extra: goods[1].material, extraQty: goods[1].qty } : {}),
     };
   }
   const prep = await prepareRealmRecord(ctx, player.id, side.at, changeSave, { outbound: true });
@@ -128,8 +125,8 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
   await dropObjects(ctx.bucket, [prep.prev]);
   if (!buy) {
     response.track = trackView(await trackRow(db, player.id, character, 'hunting'), 'hunting', nowS);
-    response.store = await storeOf(db, player.id, character, animal.goods[0]);
-    if (animal.goods[1]) response.extraStore = await storeOf(db, player.id, character, animal.goods[1]);
+    response.stores = await Promise.all(animal.goods.map((g) => storeOf(db, player.id, character, g)));
+    [response.store, response.extraStore] = response.stores;
   }
   return { ok: true, ...response, realm: { seq: prep.seq } };
 }

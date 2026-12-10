@@ -1095,7 +1095,7 @@ export function createOnlineHomes({
     async farm(mapId, buildingKey, act) {
       const id = idOf(mapId);
       const r = await api.farm({ ...act, mapId: id, buildingKey, character: character() });
-      if (r?.ok && ['plant', 'place-garden', 'buy-animal'].includes(act.action)) farmVersion++;
+      if (r?.ok && ['plant', 'place-garden', 'buy-animal', 'move-farm'].includes(act.action)) farmVersion++;
       const row = towns.get(id)?.homes.get(buildingKey);
       if (r?.ok && row && act.action !== 'status') {
         const farmRest = { ...row.farmRest };

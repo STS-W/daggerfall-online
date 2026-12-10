@@ -104,6 +104,7 @@ export function materialLabel(key, cc = survivalOn()) {
 /** "Red Roses (northern)": a name's plural for a count, the group's word kept at the end. English's few irregulars
  *  the plants and foods carry are named; the rest take an s. */
 const PLURAL_SAME = Object.freeze([
+  'Rawhide',
   'Twigs',
   'Green Leaves',
   'Root Tendrils',
