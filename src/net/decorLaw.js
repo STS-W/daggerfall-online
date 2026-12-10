@@ -527,13 +527,17 @@ export const decorYardHighOk = (pl) => Array.isArray(pl?.pos) && Number(pl.pos[1
 export const DECOR_YARD_HIGH_WHY = `Too high. Yard decorations can be at most ${DECOR_YARD_HIGH} m above the ground.`;
 /** A yard piece's place, projected (decorPlaceOf's), or null - one that holds things, serves a craft, gives light or
  *  stands past the yard's bound is no yard's. */
-export function decorYardPlaceOf(raw) {
+export function decorYardPlaceOf(raw, fields = null) {
   const pl = decorPlaceOf(raw);
   if (!pl || pl.storage || pl.station || pl.light) return null;
-  return pl.pos.every((v) => Math.abs(v) <= DECOR_YARD_POS_MAX) ? pl : null;
+  if (pl.pos.every((v) => Math.abs(v) <= DECOR_YARD_POS_MAX)) return pl;
+  const [x, y, z] = pl.pos;
+  return Math.abs(y) <= DECOR_YARD_POS_MAX && fields?.some(([a, b, c, d]) => x >= a && z >= b && x <= c && z <= d)
+    ? pl
+    : null;
 }
 /** A whole yard piece (decorPieceOf's), or null - one's own item stands in no yard. */
-export function decorYardPieceOf(raw) {
+export function decorYardPieceOf(raw, fields = null) {
   const p = decorPieceOf(raw);
-  return p && !p.item && decorYardPlaceOf(p) ? p : null;
+  return p && !p.item && decorYardPlaceOf(p, fields) ? p : null;
 }

@@ -322,8 +322,8 @@
   {
     "name": "HOME-YARD-one-s-own-item-outside",
     "file": "src/net/decorLaw.js",
-    "old": "  return p && !p.item && decorYardPlaceOf(p) ? p : null;",
-    "new": "  return p && decorYardPlaceOf(p) ? p : null;",
+    "old": "  return p && !p.item && decorYardPlaceOf(p, fields) ? p : null;",
+    "new": "  return p && decorYardPlaceOf(p, fields) ? p : null;",
     "tests": [
       "test/scenes/homeyard.test.js"
     ]

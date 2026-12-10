@@ -32,13 +32,13 @@ import { maxFatigue } from '../../src/systems/statMods.js';
 import { SKILLS } from '../../src/systems/skills.js';
 import { onMonsterHit } from '../../src/systems/diseases.js';
 import { MOBILE_TYPES } from '../../src/characters/mobile/mobileTypes.js';
-import { CLIMATES } from '../../src/formats/mapsFile.js';
+import { CLIMATES, LOCATION_TYPES } from '../../src/formats/mapsFile.js';
 
 const NOON = 100000 * 1440 + 12 * 60;   // a day's noon on the classic clock
 const TIRED = 'too tired to fish in the water: get out and rest';
 
 /** An angler with a Fishing-Net, in a lake (swimming) or on a pier at sea (not), `share` of the fatigue pool left. */
-function stand({ swimming = true, share = 1 } = {}) {
+function stand({ swimming = true, share = 1, shore = {} } = {}) {
   // the act's wait and the haul's wander, the Swimming roll and the haul's name drawn from one seeded generator, so a run repeats
   const random = Math.random;
   let seed = 0x5eed;
@@ -81,6 +81,7 @@ function stand({ swimming = true, share = 1 } = {}) {
   };
   const eye = { pos: [0, 1.6, 0], dir: [0, 0, 1] };
   const kind = fishKind({ book, host: {
+    ...shore,
     pixel: () => ({ x: 300, y: 200 }), ground: () => ({ climate: w.climate, region: 17 }), eye: () => eye, feet: () => [0, 0, 0],
     hour: () => 12, storm: () => false, climateAt: () => w.climate, trophy: () => false, day: () => 20724,
   } });
@@ -120,7 +121,7 @@ function stand({ swimming = true, share = 1 } = {}) {
       if (book.state.hauls === last && !gather.acting()) { if ((idle += dt) > 60) break; } else { idle = 0; last = book.state.hauls; }
     }
   };
-  return { entity, w, book, said, prompt: () => prompt, gather, ticker, deaths, frame, fishDay, done: () => { setForagingHost(prev); gather.dispose(); Math.random = random; } };
+  return { entity, w, book, said, kind, prompt: () => prompt, gather, ticker, deaths, frame, fishDay, done: () => { setForagingHost(prev); gather.dispose(); Math.random = random; } };
 }
 
 test('FISH-TIRED: an angler who starts the day\'s forty in a lake at three quarters of the fatigue bar is not killed by the collapse - the net stops on the last quarter and says why', async () => {
@@ -179,4 +180,25 @@ test('FISH-TIRED: a cast under way in the water ends when a Lamia\'s hits (her f
     assert.equal(p.gather.acting(), true, 'the act plays on');
     assert.ok(!p.said.includes(ACT_STOPPED_LINE));
   } finally { p.done(); }
+});
+
+test('a lakeside owner can cast from dry ground only at water and loses the settlement exception outside the yard', t => {
+  let owned = true, wet = true;
+  const s=stand({swimming:false,shore:{ownYard:()=>owned,waterAt:()=>wet,waterY:()=>0}});
+  t.after(s.done);
+  Object.assign(s.w,{climate:CLIMATES.Woodlands,region:17,locationType:LOCATION_TYPES.TownVillage,inLocationRect:true,ownYard:true});
+  const nodes=()=>s.kind.looseNodesOf({entity:s.entity,dungeon:false});
+  const [node]=nodes();
+  assert.ok(node);
+  const opts={entity:s.entity,rank:()=>0,specs:()=>({}),keyLabel:()=>'E'};
+  wet=false;
+  assert.deepEqual(nodes(),[]);
+  assert.ok(s.kind.start(node,{},opts).refused);
+  wet=true;
+  const cast=s.kind.start(node,{},opts);
+  assert.ok(cast.act);
+  owned=false;s.w.ownYard=false;
+  s.kind.frame(0.1,{translation:()=>[0,0,0]});
+  assert.equal(cast.act.state.cancelled,true);
+  assert.deepEqual(nodes(),[]);
 });

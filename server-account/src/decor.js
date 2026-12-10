@@ -1,3 +1,4 @@
+import { farmProperty, farmRects } from '../../src/net/farmLaw.js';
 // @ts-check
 // ═══════════════════════════════════════════════════════════════════
 // DECOR1 - AN ONLINE HOME'S DECOR, KEPT WHERE EVERY VISITOR READS IT.
@@ -31,7 +32,7 @@
 import { accountKind, displayName, overRate } from './accounts.js';
 import { CHAR_ID_RE } from './service.js';
 import { homeMapIdOk, homeBuildingKeyOk } from '../../src/net/homeLaw.js';
-import { DECOR_CAP, DECOR_HALL_CAP, DECOR_CAP_MAX, decorCapOf, DECOR_ID_RE, DECOR_OPS_MAX, DECOR_OPS_WINDOW_S, decorPieceOf, decorPlaceOf, decorHiddenOf, DECOR_YARD_CAP, decorYardPieceOf, decorYardPlaceOf, decorYardHighOk, decorScaleOk, decorGoldMove, decorGoldDelta } from '../../src/net/decorLaw.js';   // HOME-YARD: and a yard's; DECOR-FIGURE: a figure at its own size; a guild hall's interior holds DECOR_HALL_CAP
+import { DECOR_CAP, DECOR_YARD_POS_MAX, DECOR_HALL_CAP, DECOR_CAP_MAX, decorCapOf, DECOR_ID_RE, DECOR_OPS_MAX, DECOR_OPS_WINDOW_S, decorPieceOf, decorPlaceOf, decorHiddenOf, DECOR_YARD_CAP, decorYardPieceOf, decorYardPlaceOf, decorYardHighOk, decorScaleOk, decorGoldMove, decorGoldDelta } from '../../src/net/decorLaw.js';   // HOME-YARD: and a yard's; DECOR-FIGURE: a figure at its own size; a guild hall's interior holds DECOR_HALL_CAP
 export { decorGoldMove, decorGoldDelta };
 import { prepareRealmRecord, realmSideOf, realmActFirst, recordMovedOf, mustChange, dropObjects, dropIfUnnamed, REALM_ID_RE } from './realm.js';   // REALM P2.2b; AUDIT REALM L1-F2: the record asked first; AUDIT REALM2 S2/S3
 import { payFromSave, creditSave } from '../../src/net/realm/realmGoldLaw.js';   // REALM P2.2b: the wallet's own order, over the record
@@ -106,6 +107,11 @@ export const OWNS = `EXISTS (SELECT 1 FROM (SELECT ? AS m, ? AS b, ? AS p, ? AS 
       AND ${guildPowerSql('decorate', 'g.rank', 'g.guild_id')}
       AND EXISTS (SELECT 1 FROM realm_characters rc WHERE rc.id = g.char_id AND rc.player = k.p))))`;   // AUDIT GUILD1d S2: a realm character's - its moves and stations are paid on its record, never on a client's word
 /** GUILD1d: the guild whose hall a building is, or null (a home, or nobody's). */
+async function yardFields(db,map,key,pos) {
+  if (!Array.isArray(pos) || !pos.some(v => Math.abs(v)>DECOR_YARD_POS_MAX)) return null;
+  const home = await db.prepare('SELECT layout FROM homes WHERE map_id=? AND building_key=? AND guild_id IS NULL').bind(map,key).first();
+  return home && farmRects(farmProperty(map,key,home.layout));
+}
 const hallGuildOf = async (db, mapId, buildingKey) => (await db.prepare('SELECT guild_id FROM homes WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first())?.guild_id ?? null;
 
 /**
@@ -350,7 +356,7 @@ export async function placeDecor(ctx, player, { mapId, buildingKey, character, p
   }
   const shut = await writeDoor(ctx, player, { mapId, buildingKey, character }, true);   // AUDIT REALM2 S2: a realm character's
   if (shut) return { error: shut };
-  const sent = yard === true ? decorYardPieceOf(piece) : decorPieceOf(piece);   // HOME-YARD: outside, the yard's own law
+  const sent = yard === true ? decorYardPieceOf(piece, await yardFields(ctx.db,mapId,buildingKey,piece?.pos)) : decorPieceOf(piece);   // HOME-YARD: outside, the yard's own law
   if (yard === true && sent && !decorYardHighOk(sent)) return { error: 'yard-high' };   // YARD-HEIGHT: never a tower
   if (!sent || !decorScaleOk(sent)) return { error: 'bad-decor' };   // DECOR-FIGURE: one of Daggerfall's people at its own size
   // GUILD1d: a hall holds the catalogue's pieces alone - never a keeper's own thing (whose would it be at the sale?);
@@ -446,7 +452,7 @@ export async function moveDecor(ctx, player, { mapId, buildingKey, character, id
   if (!decorScaleOk({ ...was, ...pl }) && pl.scale !== was.scale) return { error: 'decor-figure' };   // AUDIT HOME-VOTE II C2: its own word - a stale copy's turn of a figure brought back to 1 on another device
   // HOME-VENDOR: a trader with goods for sale stays one - its stock is bought at it alone (market.js)
   if (was.station === 'vendor' && (pl.station ?? null) !== 'vendor' && await vendorStocked(db, mapId, id)) return { error: 'vendor-stocked' };
-  if (row.yard === 1 && !decorYardPlaceOf(pl)) return { error: 'bad-decor' };   // HOME-YARD: a yard's piece stays a yard's
+  if (row.yard === 1 && !decorYardPlaceOf(pl, await yardFields(ctx.db,mapId,buildingKey,pl.pos))) return { error: 'bad-decor' };   // HOME-YARD: a yard's piece stays a yard's
   if (row.yard === 1 && !decorYardHighOk(pl)) return { error: 'yard-high' };   // YARD-HEIGHT: nor moved up into a tower
   const { delta, ledger } = decorGoldMove(was, pl, row.paid);   // AUDIT REALM L1-F3: half back of what records paid
   const hall = delta > 0 ? await S.guildOf(db, mapId, buildingKey) : null;

@@ -64,6 +64,8 @@ import { pickActivatableHit } from '../player/activate.js';
 import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
+import { GARDEN_FOOT, inField } from '../net/farmLaw.js';
+import { openFarmPanel } from '../ui/farmPanel.js';
 import { DECOR_YARD_CAP, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
 import { homeLookRecords } from '../world/homeLook.js';   // HOME-LOOK (AUDIT): the styles a roof's or a door's family holds
 import { onPathTile } from '../player/exteriorSurface.js';   // FB1001 ROAD-LOT: PlayerMotor.OnPathTile - Daggerfall's own road tiles
@@ -472,6 +474,10 @@ export function yardLot(origin, box, margin = YARD_MARGIN, rects = null, frame =
  *  AUDIT TAMRIEL-WIDE II W1: with no court of its own, the door's box, where nothing places - its owner, at the door, still
  *  takes back what was set down before. @param {any} frame */
 export function lotOfFrame(frame) {
+  if (frame?.fields?.length) {
+    const base = yardLot(frame.at, frame.box, YARD_MARGIN, frame.rects, frame);
+    return base && { ...base, fields: frame.fields };
+  }
   if (!frame?.terraced) return yardLot(frame.at, frame.box, YARD_MARGIN, frame.rects, frame);
   const door = yardLot(frame.at, frame.box, 0), yard = door ? fabricBackyardOf(frame.block, frame.record) : null;
   return yard ? { ...door, lot: [...yard.lot], turn: yard.turn, alone: true, access: door.lot } : door;
@@ -481,9 +487,14 @@ const inRect = (x, z, r, pad = 0) => x >= r[0] - pad && x <= r[2] + pad && z >= 
 export const lotAxes = (lot, x, z) => { const a = lot?.turn ?? 0, c = Math.cos(a), s = Math.sin(a); return a ? [x * c + z * s, z * c - x * s] : [x, z]; };
 const lotFrame = (lot, u, v) => { const a = lot?.turn ?? 0, c = Math.cos(a), s = Math.sin(a); return a ? [u * c - v * s, u * s + v * c] : [u, v]; };
 /** Whether a point of the frame stands on the lot (within `pad` of it). */
-const onLot = (lot, x, z, pad = 0) => { const [u, v] = lotAxes(lot, x, z); return inRect(u, v, lot.lot, pad); };
+const onLot = (lot, x, z, pad = 0) => { const [u, v] = lotAxes(lot, x, z); return inRect(u, v, lot.lot, pad) || inField(lot.fields,u,v,pad); };
 /** IC-BACKYARD: the box round a lot on its frame's axes. */
 export function lotBox(lot) {
+  if (lot.fields) {
+    const bounds = [lot.lot, ...lot.fields];
+    return [Math.min(...bounds.map(r => r[0])), Math.min(...bounds.map(r => r[1])),
+      Math.max(...bounds.map(r => r[2])), Math.max(...bounds.map(r => r[3]))];
+  }
   if (!lot.turn) return lot.lot;
   const [x0, z0, x1, z1] = lot.lot, ps = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([u, v]) => lotFrame(lot, u, v));
   return [Math.min(...ps.map((p) => p[0])), Math.min(...ps.map((p) => p[1])), Math.max(...ps.map((p) => p[0])), Math.max(...ps.map((p) => p[1]))];
@@ -652,13 +663,13 @@ export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines =
   const corners = (foot ?? []).map(([dx, dz]) => [x + dx, z + dz]);
   const points = [[x, z], ...corners];
   if (!points.every(([px, pz]) => onLot(lot, px, pz))) return YARD_OFF_LOT;
-  if (Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)
+  if ((Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) && !inField(lot.fields,x,z)) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)
   const ground = corners.length ? corners : [[x, z]];
   const meets = (r) => inRect(x, z, r) || yardFootMeets(ground, r, YARD_EDGE_PAD);   // FB1009 HOME-FOOT: its middle, or its ground
   if ((lot.walls ?? [lot.house]).some(meets) && yardInHouse(lot, pos, ground, pos[1] + (/** @type {any} */ (foot)?.bottom ?? 0))) return YARD_IN_HOUSE;   // WALL-TOUCH, YARD-DECK; AUDIT FB1030 Y5: its foot
   if ((others ?? []).some(meets)) return YARD_ON_OTHER;
   const own = lot.walls ?? [lot.house];
-  if (!lot.alone && points.some(([px, pz]) => yardGapTo(lines, px, pz) < yardGapTo(own, px, pz))) return YARD_ON_OTHER;   // HOME-LINE; YARD-LINE: a lot's holder's; IC-BACKYARD: an `alone` lot's line is the fabric's
+  if (!lot.alone && points.some(([px, pz]) => (!inField(lot.fields,px,pz) || yardGapTo(lines,px,pz) <= YARD_MARGIN) && yardGapTo(lines, px, pz) < yardGapTo(own, px, pz))) return YARD_ON_OTHER;   // HOME-LINE; YARD-LINE: a lot's holder's; IC-BACKYARD: an `alone` lot's line is the fabric's
   roads = yardRoadsUnder(lot, pos, ground, pos[1] + (/** @type {any} */ (foot)?.bottom ?? 0), roads);   // DECK-ROAD: a deck over the road is the house's
   if ((roads ?? []).some((r) => yardFootMeets(ground, r, YARD_EDGE_PAD))) return YARD_ON_ROAD;
   if (pos[1] > YARD_FREE_HIGH && !yardByHouse(lot, x, z, ground, pos[1] + (/** @type {any} */ (foot)?.bottom ?? 0))) return yardTooHighFree();   // YARD-WALLS
@@ -821,6 +832,25 @@ function gap2(rs, x, z, cap = Infinity) {
  */
 export function yardStandEdges(lot, roads = [], lines = []) {
   if (!lot) return [];
+  if (lot.fields) {
+    const plots = [lot.lot, ...lot.fields];
+    const bounds = lotBox(lot);
+    const nearPlot = r => plots.some(([x0,z0,x1,z1]) =>
+      r[0] <= x1 + YARD_MARGIN && r[2] >= x0 - YARD_MARGIN && r[1] <= z1 + YARD_MARGIN && r[3] >= z0 - YARD_MARGIN);
+    const near = lines.filter(nearPlot), paths = roads.filter(nearPlot);
+    const cuts = axis => {
+      const edges = rs => rs.flatMap(r => [r[axis],r[axis+2]]).filter(v => v > bounds[axis] && v < bounds[axis+2]);
+      const fixed = [bounds[axis],bounds[axis+2],...edges(plots),...edges(paths)];
+      const walls = [...new Set(edges(near))];
+      return [...new Set(walls.length <= YARD_BORDER_CUTS_MAX ? [...fixed,...walls] : fixed)].sort((a,b) => a-b);
+    };
+    const open = (x,z) => {
+      if (!onLot(lot,x,z) || inField(paths,x,z)) return false;
+      const neighbor = yardGapTo(near,x,z);
+      return neighbor >= yardGapTo(lot.walls,x,z) || (inField(lot.fields,x,z) && neighbor > YARD_MARGIN);
+    };
+    return cellLoops(cuts(0),cuts(1),open).flat();
+  }
   if (lot.turn || lot.alone) return yardLotEdges(lot, roads);
   const [X0, Z0, X1, Z1] = lot.lot;
   const own = lot.walls ?? [lot.house];
@@ -930,7 +960,7 @@ export function createHomeYards(deps) {
   const offYardWords = (deps.onYardWords ?? onYardWords)((words) => cells.hear(words));   // YC2: a pushed cell asked; the ear let go with the yards (destroy)
   /** What a frame's standing time is read on - the host's clock for its tests, else the page's. */
   const standClock = () => deps.standClock?.() ?? (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  /** @type {Map<string, {pool: any, px: number, py: number, mapId: number, bk: number, t: number[], sig: string, src: any[] | null, srcSig: string, kept: boolean, door: any, lot: any, frame: any, entry: any, skin: number, trees: Map<string, any>, treeSet: any}>} */
+  /** @type {Map<string, {key: string, pool: any, px: number, py: number, mapId: number, bk: number, t: number[], sig: string, src: any[] | null, srcSig: string, kept: boolean, door: any, lot: any, frame: any, entry: any, skin: number, trees: Map<string, any>, treeSet: any}>} */
   const yards = new Map();
   const yardFigs = [];   // MWNPC18 (AUDIT MWNPC16-18 D4): figures()'s one list
   let mergesLeft = 0;   // YARD-MERGE: this frame's merges still to make (draw refills it)
@@ -1026,8 +1056,9 @@ export function createHomeYards(deps) {
   /** THE YARDS BROUGHT IN LINE with the town: the cells within reach asked (YARD-CELL), each home's pieces stood in its
    *  pixel (again where its cell's answer changed, or the world recentred) nearest first on the frame's budget, and a
    *  pixel gone taken down with its yards. Answers whether a yard still waits to be stood. */
+  let lastOwned = new Set();
   function sync() {
-    const live = new Set();
+    const live = new Set(), owned = new Set();
     const feet = deps.feet?.() ?? null;
     const heard = deps.heard?.() !== false;   // WD3 (AUDIT WD3 R6): a yard is laid out on its town's layout - none asked before it is heard
     /** @type {Map<string, import('./yardCellSync.js').CellWish>} each cell wanted, at its nearest listed home */
@@ -1054,6 +1085,7 @@ export function createHomeYards(deps) {
         if (!homeOutsideKept(home) && range() === 0) continue;   // YARD-RANGE: none of a stranger's - taken down where it stood
         const key = `${pk}:${bk}`;
         live.add(key);
+        if (home.own && !home.hall) owned.add(key);
         const kept = homeOutsideKept(home);
         let y = yards.get(key);
         // YARD-BLOCK: a yard that became its owner's (or stopped being) is made again, to merge the other way
@@ -1097,6 +1129,12 @@ export function createHomeYards(deps) {
       stand(w.y, w.p, w.t, w.pieces, w.sig, w.holding);
       stood++;
     }
+    const changedPixels = new Set();
+    for (const key of new Set([...owned, ...lastOwned])) {
+      if (owned.has(key) !== lastOwned.has(key)) changedPixels.add(key.split(':')[0]);
+    }
+    lastOwned = owned;
+    for (const pixel of changedPixels) deps.farmOwnershipChanged?.(pixel);
     return behind;
   }
   const busyWriting = () => !!tool.flying() || !!tool.panelOpen();
@@ -1118,22 +1156,29 @@ export function createHomeYards(deps) {
   /** THE OWNER'S YARD the player stands on (or near), in this frame - or null. AUDIT GUILD-YARD C1: of the kept yards
    *  under the feet (a home's owner who keeps a hall beside it stands on two lots between them), the one whose lot holds
    *  them (not only within YARD_NEAR of it), then whose house stands nearest them - never the first the town stood. */
-  function ownYardHere() {
-    const feet = deps.feet?.();
+  function ownYardHere(feet = deps.feet?.(), personal = false) {
     if (!feet || !deps.outside?.() || deps.heard?.() === false) return null;   // AUDIT WD3 R6: nor furnished
     let best = null, bestRank = Infinity;
     for (const y of yards.values()) {
       const home = deps.homes?.homeAt?.(y.mapId, y.bk) ?? null;
+      if (personal && (!home?.own || home.hall)) continue;
       if (!homeOutsideKept(home)) continue;   // GUILD-YARD: its owner's, or a keeper's of the guild whose hall it is
       const o = originOf(y);
-      if (!yardHolds(y.lot, o, feet, YARD_NEAR)) continue;
+      if (!yardHolds(y.lot, o, feet, personal ? 0 : YARD_NEAR)) continue;
       const x = feet[0] - o[0], z = feet[2] - o[2], h = y.lot.house;
       const away = Math.hypot(Math.max(h[0] - x, 0, x - h[2]), Math.max(h[1] - z, 0, z - h[3]));
       const rank = (yardHolds(y.lot, o, feet) ? 0 : YARD_NEAR_ONLY) + away;
-      if (rank < bestRank) { best = { y, home }; bestRank = rank; }
+      if (rank >= bestRank) continue;
+      if (personal) {
+        const candidate = yardContext(y, home);
+        if (yardWhyNot([x, candidate.lot.y, z], candidate.lot, candidate.others, [], candidate.roads, candidate.lines)) continue;
+        best = candidate;
+      } else best = { y, home };
+      bestRank = rank;
     }
-    if (!best) return null;
-    const { y, home } = best;
+    return personal || !best ? best : yardContext(best.y,best.home);
+  }
+  function yardContext(y, home) {
     const others = [], lines = [];
     const p = deps.built?.()?.get?.(`${y.px},${y.py}`);
     const mates = yardMates(y, home);
@@ -1151,6 +1196,10 @@ export function createHomeYards(deps) {
     }
     const lot = yardJoinLots(y.lot, [...mates.values()]);   // YARD-JOINED
     return { yard: y, lot, others, lines, roads: yardRoadsOf(p, y.frame.at, lot), hall: !!home.hall };   // FB1001 ROAD-LOT: the road under the lot; GUILD-YARD: a hall's
+  }
+  // The decorator opens near a lot as well. Gathering requires feet on eligible ground inside it.
+  function personalYardAt(feet = deps.feet?.()) {
+    return ownYardHere(feet,true)?.yard ?? null;
   }
   /** YARD-JOINED: the owner's other homes whose lots meet yard `y`'s (overlap or touch) - building key -> `{ walls }` in
    *  y's frame. A home's alone: never a guild's hall, and never a turned or a lone lot. */
@@ -1251,6 +1300,15 @@ export function createHomeYards(deps) {
     lot: lotQuadsHere,   // FB1001 ROAD-LOT: the edge along the road's side; YARD-BORDER: and along the midline
     yardCap: DECOR_YARD_CAP,
     // HOME-LOOK: the house's outside, painted from the yard's panel
+    garden: () => cur && !cur.hall && deps.homes?.farm ? () => {
+      const {yard,lot,others,roads,lines} = cur;
+      const feet = deps.feet?.(), origin = originOf(yard);
+      const offset = feet ? [feet[0]-origin[0],feet[2]-origin[2]].map(v=>Math.round(v*100)/100) : null;
+      const clear = offset && !yardWhyNot([offset[0],lot.y,offset[1]],lot,others,GARDEN_FOOT,roads,lines);
+      openFarmPanel(deps.doc, act => personalYardAt() === yard
+        ? deps.homes.farm(yard.mapId,yard.bk,act)
+        : Promise.resolve({ok:false,error:'no-home'}), clear ? offset : null);
+    } : null,
     look: () => (cur && deps.look ? lookDoor(cur.yard) : null),
   });
 
@@ -1439,7 +1497,7 @@ export function createHomeYards(deps) {
     },
     /** The yards standing (the pins' window). */
     yards: () => [...yards.values()],
-    here: () => cur,
+    personalYardAt, here: () => cur,
     tool: () => tool,
     destroy() { for (const y of yards.values()) y.pool.destroyAll(); yards.clear(); blocks.destroy(); tool.destroy(); offYardWords(); },
   };

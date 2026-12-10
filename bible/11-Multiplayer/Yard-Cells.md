@@ -82,3 +82,7 @@ the city as served.
 - The hub's shards carry the yard word through the bus; no test stands a sharded hub for it.
 - A city landing's longest frame is over the 33 ms target; most of it is parsing and model building, not standing.
 - Raising `HOME_TOWN_MAX` past the Imperial City's largest slices is a relay and account release, not taken.
+
+## Agricultural plots
+
+Working farms extend the farmhouse lot to its surveyed crop ground. The home record carries planted materials and their real-time harvest state. Other players receive the material chosen for each visible bed. The block inventory, ordinary gardens, fishing boundary, prices and release sequence are described in [Working farms at player homes](Home-Farming.md).

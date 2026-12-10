@@ -1100,6 +1100,7 @@ import { homeLookRemap } from '../world/homeLook.js';   // HOME-LOOK: a painted 
 import { createStandingHorses } from '../world/standingHorses.js';   // STAND-HORSE: the town's and the Stable's horses as the 3D horse
 import { isStandFlat, standFlatId, standFlatRecord } from '../world/standFlats.js';   // STAND-FLAT: a town horse and a person's flat no StaticNPC holds, a batch each
 import { DECOR_DRAW, decorCullVerdict, offerDecorFigures } from './decor/decorRoom.js';   // PERF-YARD: a placed piece's verdict, from the host's view test; MWNPC18: a yard's figures in their bodies
+import { plantSignature } from './farmPlots.js';
 import { createHomeYards, yardLampRows } from './homeYards.js';   // HOME-YARD: the town's yards, and the owner's decorator outside; YARD-LIGHT: a yard's lamps as the night's scene lights
 import { modelFootRects } from './homeYards.js';   // FB1009 HOME-FOOT: a building's ground, its models' faces seen from above
 import { homeYardWallet } from './homeYards.js';   // INSTANCES' HOST-SPLIT: the yard's wallet, out of bootWorld (it reads only the player)
@@ -2314,6 +2315,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
    *  stands; declared HERE, before the first pixel is built, because every pixel's publish tells it (BOOT-TDZ2: a `let`
    *  read before its line is a dead zone, whatever `?.` says). The pixels built before it stand their nodes when the
    *  state is first read. */
+  let yards = null;
   let gatherHost = null;
   /** PROF2b (bible/06-Systems/Professions-Arc.md 38): THE DAY'S MOTHERLODES on this device (net/motherlodeBook.js) -
    *  today's three as the service said them, warned of in the chat ten minutes ahead (a Motherlode Sense's thirty), the
@@ -5880,7 +5882,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
       const homes = onlineHomes.homesIn(p.homeTown);
       if (!homes) continue;
       p._lookV = v;
-      let merged = false;
+      let merged = p._farmSignature !== plantSignature(homes,p.homeTown);
       // a home the merge swallowed rebuilds its pixel once a look is WRITTEN on it, or once it is this account's - never
       // for the painter's preview (AUDIT: a colour tried tore the owner's street down under the open panel)
       // HOME-VOTE: a look shown - a shunned home's stands in the merge for everyone but its insiders (never lookOfHome: the
@@ -11028,6 +11030,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
     },
   });
   createProfessionsHost({   // HOST-SPLIT: src/scenes/professionsHost.js
+    ownYardAt: pos => !!yards?.personalYardAt(pos),
     BAG_DEPOSIT_KEPT_TEXT, actKeyWord, built, cam, canvas, collider, cookFireHere, craftStation, csaRuntime,
     deepWaters, exteriorFoes, gamePaused, getTexture, heightAt, locationIndex, maps, marksBook, motherlodeBook,
     pieceKept, player, playerTravelPixel, profBook, profChoose, profMint, profMintCraft, realmSession, renderer,
@@ -11642,7 +11645,8 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
     all.length = BANNERS_MAX;
     return all;
   };
-  const yards = homeDecor && onlineHomes ? createHomeYards({
+  yards = homeDecor && onlineHomes ? createHomeYards({
+    farmOwnershipChanged: pixel => { const entry = built.get(pixel); if (entry) gatherHost?.onBuilt(entry); },
     api: homeDecor, homes: onlineHomes, built: () => built, translation: (px, py) => state.pixelTranslation(px, py),
     feet: () => (walkMode && playerSpawned ? player.feetAt() : null),
     outside: () => _mode() === 'exterior' && playerSpawned && !player.riding,
@@ -17969,7 +17973,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
       const exterior = m === 'exterior';
       return {
         inside: !exterior, insideDungeon: m === 'dungeon', insideCastle: false,
-        locationType: _musicLocationType(), inLocationRect: !!_musicInLocationRect(),
+        locationType: _musicLocationType(), inLocationRect: !!_musicInLocationRect(), ownYard: exterior && !!yards?.personalYardAt(),
         hour: Math.floor((((wm % 1440) + 1440) % 1440) / 60),
         climate: maps.getClimateIndex(px.x, px.y), region: _questRegionIndex(),
         // DUEL1: no foraging through a duel, as no rest; AUDIT 32 H6: underground, the dungeon's own foes - it answered

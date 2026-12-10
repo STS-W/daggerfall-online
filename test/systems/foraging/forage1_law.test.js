@@ -241,3 +241,12 @@ test('FORAGE1: the quests the law names are the vendored files, and the list nam
   const list = readFileSync(join(V, 'Quests/QuestList-ForagingQuests.txt'), 'utf8');
   for (const f of files.filter((n) => !n.startsWith('QuestList'))) assert.match(list, new RegExp(`^${f},`, 'm'), f);
 });
+
+test('material gathering in a settlement follows personal yard ownership and still checks other refusals', () => {
+  const town={...OPEN,locationType:LOCATION_TYPES.TownVillage,inLocationRect:true};
+  for (const tool of [FT.WoodAxe,FT.PickAxe,FT.Sickle,FT.Basket]) {
+    assert.equal(foragingRefusal(tool,town),FORAGING_REFUSALS[tool].town);
+    assert.equal(foragingRefusal(tool,{...town,ownYard:true}),null);
+    assert.equal(foragingRefusal(tool,{...town,ownYard:true,enemiesNear:true}),FORAGING_REFUSALS[tool].enemies);
+  }
+});

@@ -659,6 +659,7 @@ export const ROUTES = new Set([
   '/v1/homes/rooms/collect',
   // HOME-LOOK: how a home looks outside (homes.js setHomeLook) - read with the town's homes, written by its owner
   '/v1/homes/look',
+  '/v1/homes/farm',
   // HOME-VOTE: a registered account's word on another's home (homeVotes.js) - read with the town's homes
   '/v1/homes/vote',
   // HOME-YARD: a town's yards, a block at a time (yardCells.js) - read by anyone, before a session (YARD-SHED); its pieces

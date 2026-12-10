@@ -102,7 +102,7 @@ test('HOME-PRICE the service holds the range: a claim at Daggerfall\'s price (a 
   assert.equal(ok.status, 200, 'the top of the range lands');
   assert.equal(await recordGold(s.env, R.id), before - HOME_PRICE_MAX, 'and is paid');
   // a hall is a home: the same range, the same word (halls.js buyHall; its behaviour in test/net/guild1d_service.test.js)
-  assert.match(src('server-account/src/halls.js'), /if \(!homePriceOk\(price\)\) return \{ error: 'home-update' \};/);
+  assert.match(src('server-account/src/halls.js'), /if \(!homePurchasePriceOk\(mapId, buildingKey, price, layout\)\) return \{ error: 'home-update' \};/);
 });
 
 test('HOME-PRICE the sale pays what was PAID, and the town tells it to the characters whose doors can sell - ACCOUNT-HOMES: every realm character of the account: its deed share of `paid` and the rent held on it; a carried-in home, and one from before the realm, nothing (crossed); another account\'s, no sum; a claim says its own (mutants: the refund off the price; the character unasked; a home from before the realm told; a crossed house refunded; a refund of nothing dropped; the rent unsaid; the claim\'s answer silent)', async () => {

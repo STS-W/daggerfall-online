@@ -33,7 +33,10 @@ import { ecoOrigin } from '../world/ecotone.js';
 import { festivalBannerAnchors, festivalLanternsOf } from './seatFestival.js';
 import { flatBatchAabb, localAabb, transformedAabb } from '../render/frustum.js';
 import { floraSwayOf } from '../systems/wind/windDrive.js';
-import { footGroundAt, footRectsAt, modelFootParts } from './homeYards.js';
+import { blockCrops, drawGardenBeds, plantSignature } from './farmPlots.js';
+import { farmTown, farmRects } from '../net/farmLaw.js';
+import { homeClaimLayout } from '../systems/online/onlineHomes.js';
+import { lotOfFrame, footGroundAt, footRectsAt, modelFootParts } from './homeYards.js';
 import { FOREST_HIDDEN_LOCATION_TYPES, populatesWanderingNpcs, tamrielLandsOn } from './shared.js';
 import { landGroundSet, landsNine } from '../world/tamriel/tamrielLands.js';   // TESA-LANDS: a zone's dress of its ground
 import { SKYRIM_FLORA_ARCHIVE, SKYRIM_HANGING_RECORDS } from '../world/tamriel/skyrimFlora.js';   // Skyrim crossed plants + hanging moss
@@ -558,6 +561,7 @@ export function createPixelBuild(host) {
         townHomes = onlineHomes.homesIn(homeTown);
         homeLookRead = onlineHomes.version() * 1024 + host._lookPreviewGen;
       }
+      const farms = onlineHomes ? farmTown(homeTown,homeClaimLayout(homeTown)) : null;
       for (const b of loc.blocks) {
         // SOLITUDE-RELIEF (world/tamrielCapitals.js capitalBlockLift): a block on a capital's upper tier stands its tier's
         // height over the location's flatten - its models, doors, flats, people and lights with it (0 everywhere else)
@@ -630,7 +634,7 @@ export function createPixelBuild(host) {
             const rects = footRectsAt(modelFeetOf(placed.modelIdNum, cpu), local);   // FB1009 HOME-FOOT: the ground its faces cover, never its box
             const ground = footGroundAt(modelFootParts(cpu.positions, cpu.indices), local);   // WALL-TOUCH, YARD-DECK: its walls' lines and flat roofs
             const f = pixelHomeFrames.get(homeKey);
-            if (!f && at) pixelHomeFrames.set(homeKey, { at, box: [...box], rects, grounds: [ground], type: bd?.buildingType ?? null, faction: bd?.factionId ?? 0, parts: [[cpu, local]], terraced: isFabricDoorId(placed.modelIdNum), block: b.blockName, record: placed.recordIndex });   // AUDIT RPT1026 J2: its models (hallBanners.js wallBehind); IC-BACKYARD: its block and record, its yard's
+            if (!f && at) pixelHomeFrames.set(homeKey, { at, box: [...box], rects, grounds: [ground], type: bd?.buildingType ?? null, faction: bd?.factionId ?? 0, parts: [[cpu, local]], terraced: isFabricDoorId(placed.modelIdNum), block: b.blockName, record: placed.recordIndex, fields: farmRects(farms?.get(homeKey)) });   // AUDIT RPT1026 J2: its models (hallBanners.js wallBehind); IC-BACKYARD: its block and record, its yard's
             else if (f) { for (let i = 0; i < 3; i++) { f.box[i] = Math.min(f.box[i], box[i]); f.box[i + 3] = Math.max(f.box[i + 3], box[i + 3]); } f.rects.push(...rects); f.grounds?.push(ground); f.parts?.push([cpu, local]); }
           }
           const homeRow = homeKey != null ? townHomes?.get(homeKey) ?? null : null;
@@ -748,6 +752,7 @@ export function createPixelBuild(host) {
             z: locLocal[2] + b.originZ + npc.z,
           });
         }
+        const cropAt = blockCrops(homeTown,townHomes,b,farms);
         for (const [n, flat] of blockFlats.entries()) {
           const lift = fabricLift(fabric, b.originX + flat.x, b.originZ + flat.z);   // AUDIT PROP-GROUND: a flat on the street its fabric lays stands on it
           // A4: every archive-201 town animal is an audio source
@@ -799,7 +804,9 @@ export function createPixelBuild(host) {
           const off = flat.archive === natureArchive || (hillSeat && isNatureArchive(flat.archive)) ? groundOffPlane(samples, avg, fx, fz) : 0;
           const hillY = hillSeat && isNatureArchive(flat.archive) ? NATURE_FLATS_Y + off - (blockY - locLocal[1]) : null;
           const fy = hillY !== null ? blockY + seatNatureFlat(hillSeat, flat.x, flat.z, hillY) : flat.archive === natureArchive ? locLocal[1] + flat.y + off : blockY + flat.y + lift;
-          addFlat(flat.archive, flat.record, fx, fy, fz, { block, n });
+          const planted = cropAt?.(flat);
+          if (planted) addFlat(planted[0], planted[1], fx, fy, fz);
+          else addFlat(flat.archive, flat.record, fx, fy, fz, { block, n });
           // FLORA-GROUND, THE RINGS (scenes/floraSeat.js): a nature flat stood on the ground - the climate's, the plane's
           // band under it; a hill block's where no mound raised it - is drawn on the ground its pixel draws at every ring
           if (hillY !== null ? seatNatureFlat(hillSeat, flat.x, flat.z, hillY) === hillY : flat.archive === natureArchive) standsOnGround(flatLog[flatLog.length - 1].c);
@@ -1218,6 +1225,7 @@ export function createPixelBuild(host) {
     const batches = [];
     made.batches = batches;   // BUILD-FAIL1
     const forestGroups = new Map();   // PROF4: the nature groups' batches, by group - where a felled tree is sunk
+    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat);
     const coverItems = [];   // TACT1: the pixel's solid flats, pixel-local, the centres by reference (a felled tree sinks its own)
     // LPT1: the pixel's low-poly trees - the handles its far pictures stand on (held until the pixel goes), and a group a
     // batch: its handle, its centres, which of them are the terrain's own. The set is made when the pixel comes near
@@ -1497,7 +1505,7 @@ export function createPixelBuild(host) {
       locationRect,
       _seasonsGen: seasonsGen,   // SIB1: the install this pixel's flats were built under (AUDIT 61: captured at the lookups)
       homeTown, homeKeys: pixelHomeKeys, buildingKeys: pixelBuildingKeys,   // HOME-LOOK: the homes drawn on their own, and every building's key
-      _lookV: homeLookRead,   // HOME-LOOK (AUDIT)
+      _farmSignature: plantSignature(townHomes,homeTown), _lookV: homeLookRead,   // HOME-LOOK (AUDIT)
       homeFrames: pixelHomeFrames, homeRegion: dfLocation?.regionIndex ?? 0,   // HOME-YARD: each building's frame, and the town's region (a yard's pieces are paid there)
       seatAnchors, festivalAnchors, festivalLanterns,   // SEAT1a (above); FESTIVAL-STAGE (above)
       witchHomes: witchDress?.homes ?? null, witchFloor,   // WITCH1: each home's Hearth Offering spot, and the street they stand on (scenes/witchesHost.js)

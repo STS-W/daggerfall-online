@@ -1,3 +1,4 @@
+import { farmProperty, farmRects } from '../../src/net/farmLaw.js';
 // @ts-check
 // DECOR-BATCH: one Confirm writes a home's final differences, all of them or none.
 // A guild hall does too: the keeper pays for what is placed, and what comes back goes to the guild's treasury.
@@ -95,7 +96,8 @@ export async function commitDecorBatch(ctx, player, body = {}) {
     try { return { ...JSON.parse(prior.result), repeat: true }; } catch { return { error: 'decor-txn' }; }
   }
 
-  const home = await db.prepare('SELECT guild_id, region, ground FROM homes WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first();   // DECOR-ROOMY: and its ground
+  const home = await db.prepare('SELECT guild_id, region, ground, layout FROM homes WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first();   // DECOR-ROOMY: and its ground
+  const fields = yard && home && !home.guild_id ? farmRects(farmProperty(mapId,buildingKey,home.layout)) : null;
   if (!home) return { error: 'no-home' };
   const hall = home.guild_id != null;
 
@@ -114,7 +116,7 @@ export async function commitDecorBatch(ctx, player, body = {}) {
   /** @type {any[]} */
   const puts = [];
   for (const raw of putIn) {
-    const sent = yard ? decorYardPieceOf(raw) : decorPieceOf(raw);
+    const sent = yard ? decorYardPieceOf(raw, fields) : decorPieceOf(raw);
     if (!sent || !decorScaleOk(sent) || seen.has(sent.id)) return { error: 'bad-decor' };
     if (yard && !decorYardHighOk(sent)) return { error: 'yard-high' };
     seen.add(sent.id);

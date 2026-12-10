@@ -158,8 +158,8 @@
   {
     "name": "AUDIT-GUILD-YARD-C1-the-first-yard-stood",
     "file": "src/scenes/homeYards.js",
-    "old": "      if (rank < bestRank) { best = { y, home }; bestRank = rank; }",
-    "new": "      if (!best) { best = { y, home }; bestRank = rank; }",
+    "old": "      if (rank >= bestRank) continue;",
+    "new": "      if (best) continue;",
     "tests": [
       "test/net/guild_yard.test.js",
       "test/scenes/homeyard.test.js"

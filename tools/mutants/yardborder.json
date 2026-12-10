@@ -47,7 +47,7 @@
   {
     "name": "YARDJOINED-past-the-bound",
     "file": "src/scenes/homeYards.js",
-    "old": "  if (Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)\n",
+    "old": "  if ((Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) && !inField(lot.fields,x,z)) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)\n",
     "new": "",
     "tests": [
       "test/scenes/yardborder.test.js"

@@ -5,6 +5,7 @@
 // names a town by its unsigned map id and either one building (`key`, talkTopics.js makeBuildingKey) or one cell of its
 // grid (`cell`, [blockX, blockY]): `sale: false` takes it off the market, `price` sets what it costs (in the law's range).
 // The rows are checked against the world's atlas (world/atlas/atlas.js) at the fill and in the tests. Pure.
+import { farmProperty } from './farmLaw.js';
 import LISTINGS from './homeListings.json' with { type: 'json' };
 import { homeMapIdOk, homeBuildingKeyOk, homePriceOk, homeOnlinePrice, homeLayoutsMatch, HOME_KEY_MAX } from './homeLaw.js';
 
@@ -59,13 +60,19 @@ export const homeListedOff = (mapId, key, rows = _rows, layout = null) => homeLi
  *  gold bought), else the price paid. @param {unknown} mapId @param {unknown} key @param {number} price
  *  @param {unknown} ground @param {unknown} townBlocks @param {unknown} [layout] */
 export const homeGroundPrice = (mapId, key, price, ground, townBlocks, layout = null) => {
-  if (homeListingOf(mapId, key, _rows, layout)?.price == null) return price;
+  const listing = homeListingOf(mapId, key, _rows, layout);
+  if (listing?.price == null) {
+    const farm = farmProperty(mapId, key, layout);
+    return farm && price === farm.price ? farm.base : price;
+  }
   const law = homeOnlinePrice(/** @type {number} */ (ground), /** @type {number} */ (townBlocks));
   return law <= price ? law : price;
 };
 /** What a building costs online: its row's price where it sets one, else `lawPrice`. @param {unknown} mapId
  *  @param {unknown} key @param {number} lawPrice @param {readonly HomeListing[]} [rows] @param {unknown} [layout] */
-export const homeListedPrice = (mapId, key, lawPrice, rows = _rows, layout = null) => homeListingOf(mapId, key, rows, layout)?.price ?? lawPrice;
+export const homeListedPrice = (mapId, key, lawPrice, rows = _rows, layout = null) => homeListingOf(mapId, key, rows, layout)?.price ?? farmProperty(mapId, key, layout)?.price ?? lawPrice;
+
+export const homePurchasePriceOk = (map, key, price, layout) => homePriceOk(price) || (Number.isSafeInteger(price) && farmProperty(map,key,layout)?.price === price);
 
 /**
  * THE ROWS CHECKED AGAINST THE WORLD (world/atlas/atlas.js): each row's town a place with an exterior, and its cell (a

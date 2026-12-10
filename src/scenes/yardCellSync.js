@@ -7,7 +7,8 @@
 // once when the hub link is welcomed again; never while `polling()` says no. A pushed cell waits up to YARD_PUSH_WAIT_MS
 // (random). The owner's own writes stand over any answer for YARD_WRITE_HOLD_MS and one asked before them, to their version.
 
-import { decorYardPieceOf, decorYardHighOk } from '../net/decorLaw.js';
+import { farmFieldsForRead } from '../net/farmLaw.js';
+import { DECOR_YARD_POS_MAX, decorYardPieceOf, decorYardHighOk } from '../net/decorLaw.js';
 import { yardCellOf } from '../net/yardCellLaw.js';
 import { YARD_DRAW_M } from '../net/yardRange.js';
 
@@ -77,14 +78,28 @@ export function createYardCellSync({
 
   /** A cell's answer as the page holds it: each home's pieces the yard's law allows (YARD-SWEEP: never a tower's piece
    *  from before YARD-HEIGHT). The owner's own writes are laid over it when it is read (piecesOf), not written into it. */
-  function heldOf(/** @type {any} */ answer, /** @type {number} */ askedTurn, /** @type {HeldCell | undefined} */ was) {
+  function heldOf(
+    mapId,
+    /** @type {any} */ answer,
+    /** @type {number} */ askedTurn,
+    /** @type {HeldCell | undefined} */ was,
+  ) {
     /** @type {Map<number, any[]>} */
     const byKey = new Map();
     for (const yard of answer.yards ?? []) {
       if (!Number.isSafeInteger(yard?.buildingKey) || !Array.isArray(yard.pieces)) continue;
       byKey.set(
         yard.buildingKey,
-        yard.pieces.map(decorYardPieceOf).filter((piece) => piece && decorYardHighOk(piece)),
+        yard.pieces
+          .map((piece) =>
+            decorYardPieceOf(
+              piece,
+              piece?.pos?.some((v) => Math.abs(v) > DECOR_YARD_POS_MAX)
+                ? farmFieldsForRead(mapId, yard.buildingKey)
+                : null,
+            ),
+          )
+          .filter((piece) => piece && decorYardHighOk(piece)),
       );
     }
     return { ver: Number(answer.ver) || 0, byKey, askedTurn, ...(was?.ownVer ? { ownVer: was.ownVer } : {}) };
@@ -131,7 +146,7 @@ export function createYardCellSync({
         if (!Number.isSafeInteger(cellAnswer?.cell)) continue;
         const held = town.cells.get(cellAnswer.cell);
         if (held && Number(cellAnswer.ver) < held.ver) continue; // a version older than the one held never takes a cell back
-        town.cells.set(cellAnswer.cell, heldOf(cellAnswer, askedTurn, held));
+        town.cells.set(cellAnswer.cell, heldOf(mapId, cellAnswer, askedTurn, held));
       }
       const answered = new Set(data.cells.map((cellAnswer) => cellAnswer?.cell));
       for (const [cell] of cells) {

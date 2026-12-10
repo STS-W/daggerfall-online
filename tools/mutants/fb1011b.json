@@ -110,7 +110,7 @@
   {
     "name": "HOMELINE-no-line",
     "file": "src/scenes/homeYards.js",
-    "old": "  if (!lot.alone && points.some(([px, pz]) => yardGapTo(lines, px, pz) < yardGapTo(own, px, pz))) return YARD_ON_OTHER;   // HOME-LINE; YARD-LINE: a lot's holder's; IC-BACKYARD: an `alone` lot's line is the fabric's",
+    "old": "  if (!lot.alone && points.some(([px, pz]) => (!inField(lot.fields,px,pz) || yardGapTo(lines,px,pz) <= YARD_MARGIN) && yardGapTo(lines, px, pz) < yardGapTo(own, px, pz))) return YARD_ON_OTHER;   // HOME-LINE; YARD-LINE: a lot's holder's; IC-BACKYARD: an `alone` lot's line is the fabric's",
     "new": "",
     "tests": [
       "test/scenes/fb1011b_homeline.test.js",
@@ -130,8 +130,8 @@
   {
     "name": "HOMELINE-its-middle-alone",
     "file": "src/scenes/homeYards.js",
-    "old": "  if (!lot.alone && points.some(([px, pz]) => yardGapTo(",
-    "new": "  if (!lot.alone && [[x, z]].some(([px, pz]) => yardGapTo(",
+    "old": "!lot.alone && points.some(([px, pz])",
+    "new": "!lot.alone && [[x,z]].some(([px, pz])",
     "tests": [
       "test/scenes/fb1011b_homeline.test.js"
     ],

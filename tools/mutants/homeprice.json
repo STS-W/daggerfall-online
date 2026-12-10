@@ -92,7 +92,7 @@
   {
     "name": "HOME-PRICE-the-service-range-unread",
     "file": "server-account/src/homes.js",
-    "old": "  if (!homePriceOk(price)) return { error: 'home-update' };\n",
+    "old": "  if (!homePurchasePriceOk(mapId, buildingKey, price, layout)) return { error: 'home-update' };\n",
     "new": "\n",
     "tests": [
       "test/systems/homeprice.test.js"
@@ -101,8 +101,8 @@
   {
     "name": "HOME-PRICE-the-update-unsaid",
     "file": "server-account/src/homes.js",
-    "old": "  if (!homePriceOk(price)) return { error: 'home-update' };\n",
-    "new": "  if (!homePriceOk(price)) return { error: 'bad-home' };\n",
+    "old": "  if (!homePurchasePriceOk(mapId, buildingKey, price, layout)) return { error: 'home-update' };\n",
+    "new": "  if (!homePurchasePriceOk(mapId, buildingKey, price, layout)) return { error: 'bad-home' };\n",
     "tests": [
       "test/systems/homeprice.test.js"
     ]
@@ -110,7 +110,7 @@
   {
     "name": "HOME-PRICE-the-hall-range-unread",
     "file": "server-account/src/halls.js",
-    "old": "  if (!homePriceOk(price)) return { error: 'home-update' };   // HOME-PRICE",
+    "old": "  if (!homePurchasePriceOk(mapId, buildingKey, price, layout)) return { error: 'home-update' };   // HOME-PRICE",
     "new": "  // HOME-PRICE",
     "tests": [
       "test/systems/homeprice.test.js",

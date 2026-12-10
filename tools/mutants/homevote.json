@@ -352,8 +352,8 @@
   {
     "name": "HOME-VOTE-score-unselected",
     "file": "server-account/src/homes.js",
-    "old": "h.look, h.guild_id, h.deed, h.score,",
-    "new": "h.look, h.guild_id, h.deed, 0 AS score,",
+    "old": "h.farm_plots, h.guild_id, h.deed, h.score,",
+    "new": "h.farm_plots, h.guild_id, h.deed, 0 AS score,",
     "tests": [
       "test/net/homevote.test.js"
     ],

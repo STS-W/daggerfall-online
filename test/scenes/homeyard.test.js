@@ -234,7 +234,7 @@ test('HOME-YARD the world host by source: each building\'s own place and footpri
   const w = hostText('src/scenes/world.js');
   assert.match(w, /const at = Array\.isArray\(placed\.recordAt\) \? \[locLocal\[0\] \+ b\.originX \+ placed\.recordAt\[0\]/);
   assert.match(w, /homeFrames: pixelHomeFrames, homeRegion: dfLocation\?\.regionIndex \?\? 0,/);
-  assert.match(w, /const yards = homeDecor && onlineHomes \? createHomeYards\(\{/);
+  assert.match(w, /yards = homeDecor && onlineHomes \? createHomeYards\(\{/);
   const frameFn = w.indexOf('  function frame(now) {');
   const modal = w.indexOf('    if (modes.frame(dt, now)) {', frameFn);
   const yardsAt = w.indexOf('    yards?.frame({ dt, cam, overlayUp: !!townTalk.overlayActive });', frameFn);
@@ -251,4 +251,16 @@ test('HOME-YARD the world host by source: each building\'s own place and footpri
   assert.match(y, /place: async \(a\) => wrote\(a, await deps\.api\.place\(\{ \.\.\.a, yard: true \}\)\),/);   // PIN MOVED (YARD-CELL YC2): the answer's version handed to the sync
   assert.match(src('src/world/rmbLayout.js'), /recordAt: \[subRecordMatrix\[12\], subRecordMatrix\[13\], subRecordMatrix\[14\]\],/);
   assert.match(src('src/net/accountClient.js'), /yardCells: \(mapId, cells\) => waited\('\/v1\/homes\/yards\/cells', \{ mapId, cells \}\),/);   // PIN MOVED (YARD-CELL): a town's yards asked by cell
+});
+
+test('settlement gathering uses the owner’s actual open yard, including its edge and excluding the approach', () => {
+  const w=world();
+  w.yards.frame({dt:1,cam,overlayUp:false});
+  assert.equal(w.yards.personalYardAt([18,0,10])?.bk,300);
+  assert.equal(w.yards.personalYardAt([21,0,10]),null);
+  assert.equal(w.yards.personalYardAt([10,0,10]),null);
+  assert.equal(w.yards.personalYardAt([30,0,10]),null);
+  const visitor=world({own:false});
+  visitor.yards.frame({dt:1,cam,overlayUp:false});
+  assert.equal(visitor.yards.personalYardAt([18,0,10]),null);
 });

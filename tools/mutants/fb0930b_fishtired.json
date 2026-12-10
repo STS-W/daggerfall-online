@@ -65,8 +65,8 @@
   {
     "name": "FISH-TIRED-an-act-under-way-never-ended",
     "file": "src/scenes/fishHost.js",
-    "old": "      if (live && !live.act.state.done && tooTiredForTheWater(live.entity)) {\n        live.act.cancel();\n        live = null;\n      } // FISH-TIRED\n    },",
-    "new": "    },",
+    "old": "tooTiredForTheWater(live.entity)",
+    "new": "false",
     "tests": [
       "test/systems/fb0930b_fishtired.test.js"
     ]
@@ -83,8 +83,8 @@
   {
     "name": "FISH-TIRED-an-act-on-a-pier-ended-too",
     "file": "src/scenes/fishHost.js",
-    "old": "      if (live && !live.act.state.done && tooTiredForTheWater(live.entity)) {",
-    "new": "      if (live && !live.act.state.done && (live.entity.fatigue ?? 0) < maxFatigue(live.entity) * NET_TIRED_SHARE) {",
+    "old": "tooTiredForTheWater(live.entity)",
+    "new": "(live.entity.fatigue ?? 0) < maxFatigue(live.entity) * NET_TIRED_SHARE",
     "tests": [
       "test/systems/fb0930b_fishtired.test.js"
     ]

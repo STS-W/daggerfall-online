@@ -2372,6 +2372,7 @@ export function accountHomes({ fetch, storage }) {
     rentRoom: ({ mapId, buildingKey, character, room, days, price, realm = null }) => post('/v1/homes/rooms/rent', { mapId, buildingKey, character, room, days, price, ...(realm ? { realm } : {}) }),
     collectRent: ({ mapId, buildingKey, character, realm = null }) => post('/v1/homes/rooms/collect', { mapId, buildingKey, character, ...(realm ? { realm } : {}) }),
     // HOME-LOOK: how a home looks outside, painted by its owner (null: the town's own)
+    farm: (body) => post('/v1/homes/farm', body),
     look: ({ mapId, buildingKey, character, look = null }) => post('/v1/homes/look', { mapId, buildingKey, character, look }),
     // HOME-VOTE: this account's word on another's home - up (1), down (-1), or taken back (0)
     vote: ({ mapId, buildingKey, vote, owner }) => post('/v1/homes/vote', { mapId, buildingKey, vote, owner }),   // AUDIT HOME-VOTE II A4: the owner the door read

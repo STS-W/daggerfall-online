@@ -220,7 +220,7 @@
   {
     "name": "PROF8-kind-dry-land",
     "file": "src/scenes/fishHost.js",
-    "old": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || !inWater()) return [];",
+    "old": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];",
     "new": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet)) return [];",
     "tests": [
       "test/world/terrain/prof8_client.test.js"
@@ -265,7 +265,7 @@
   {
     "name": "PROF8-kind-foraging-unasked",
     "file": "src/scenes/fishHost.js",
-    "old": "      const refusal = foragingActRefusal(FT.FishingNet);\n      if (refusal) return { refused: refusal };\n      const g = host.ground();",
+    "old": "      const refusal = foragingActRefusal(FT.FishingNet, yardShore() ? ['water'] : null);\n      if (refusal) return { refused: refusal };\n      const g = host.ground();",
     "new": "      const g = host.ground();",
     "tests": [
       "test/world/terrain/prof8_client.test.js"

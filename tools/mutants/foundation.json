@@ -604,7 +604,7 @@
   {
     "name": "AF-P2-ground-held-to-row",
     "file": "src/net/homeListingLaw.js",
-    "old": "  if (homeListingOf(mapId, key, _rows, layout)?.price == null) return price;\n",
+    "old": "  const listing = homeListingOf(mapId, key, _rows, layout);\n  if (listing?.price == null) {\n    const farm = farmProperty(mapId, key, layout);\n    return farm && price === farm.price ? farm.base : price;\n  }\n",
     "new": "  return price;\n",
     "tests": [
       "test/net/f3_homelistings.test.js"

@@ -194,7 +194,7 @@ export function standSchools({ px, py, day, samples, tilemap }) {
  *   pixel: () => ({ x: number, y: number }|null), ground: () => ({ climate: number, region: number }|null),
  *   eye: () => ({ pos: number[], dir: number[] }), feet: () => number[], hour: () => number, storm: () => boolean,
  *   climateAt: (x: number, y: number) => number|null, trophy: (species: any, d?: any) => boolean,
- *   day: () => number, rand?: () => number, tug?: () => void, busy?: () => boolean,
+ *   day: () => number, rand?: () => number, tug?: () => void, busy?: () => boolean, ownYard?: () => boolean,
  *   waterAt?: (pos: ArrayLike<number>) => boolean|null, waterY?: (pos: ArrayLike<number>) => number|null } }} deps
  *   `tug` - the floats dip (the touch layer's buzz); `busy` - the hands are the ship's (HELM-NET: at a helm, the guns
  *   laid, a boarding): no cast; `waterAt` - whether a scene point is over water the feet would swim in, null where the
@@ -235,6 +235,7 @@ export function fishKind({ book, host }) {
     }
     return cast;
   }
+  const yardShore = () => host.ownYard?.() && host.waterAt?.(castAt(host.eye())) === true;
   const inWater = () => actChecksRefusal(['water'], { water: 'no water' }) === null;
   /** The day's schools where they stand now (scene XZ), each with its pixel's own key. */
   function schoolPlaces() {
@@ -315,7 +316,7 @@ export function fishKind({ book, host }) {
       // HELM-NET (FIELD BUGS 2026-10-02, "New fishing context pop up clashes with come sail away!"): at sea the net's
       // water is everywhere, so the cast stood under the crosshair at the helm and over the guns' aim; while the hands
       // are the ship's (the helm, the guns laid, a boarding) there is no cast - a deck stood on still fishes
-      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || !inWater()) return [];
+      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];
       // SHORE-CAST (FIELD BUGS 2026-10-05, Discord: "The sea level hitbox is too high in some places", Westhead Moor's
       // beach - "Open Water" under a crosshair on the sand): the net's law above is the ANGLER's - the Ocean's region
       // (31, a whole 819 m pixel, POLITIC.PAK never dilated) or a shore record's whole tile - so its cast stood on dry
@@ -344,7 +345,11 @@ export function fishKind({ book, host }) {
     tools: Object.freeze([FT.FishingNet]),
     frame(_dt, { translation: t }) {
       translation = t;
-      if (live && !live.act.state.done && tooTiredForTheWater(live.entity)) {
+      if (
+        live &&
+        !live.act.state.done &&
+        (tooTiredForTheWater(live.entity) || actChecksRefusal(NET_WHERE, NET_WHERE_WORDS))
+      ) {
         live.act.cancel();
         live = null;
       } // FISH-TIRED
@@ -364,7 +369,10 @@ export function fishKind({ book, host }) {
       return { ...plan, profession: 'fishing' };
     },
     start(n, plan, { entity, rank, specs, keyLabel }) {
-      const refusal = foragingActRefusal(FT.FishingNet);
+      const target = castAt(host.eye());
+      if (host.waterAt?.(target) === false || (host.waterY && castOverWater(target, host.waterY(target))))
+        return { refused: 'There is no water here to fish.' };
+      const refusal = foragingActRefusal(FT.FishingNet, yardShore() ? ['water'] : null);
       if (refusal) return { refused: refusal };
       const g = host.ground();
       const parsed = parseNodeKey(n.key);

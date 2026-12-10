@@ -2,8 +2,8 @@
   {
     "name": "YARD-CELL-SYNC-an-older-version-believed",
     "file": "src/scenes/yardCellSync.js",
-    "old": "        if (held && Number(cellAnswer.ver) < held.ver) continue; // a version older than the one held never takes a cell back\n        town.cells.set(cellAnswer.cell, heldOf(cellAnswer, askedTurn, held));",
-    "new": "        town.cells.set(cellAnswer.cell, heldOf(cellAnswer, askedTurn, held));",
+    "old": "        if (held && Number(cellAnswer.ver) < held.ver) continue; // a version older than the one held never takes a cell back\n        town.cells.set(cellAnswer.cell, heldOf(mapId, cellAnswer, askedTurn, held));",
+    "new": "        town.cells.set(cellAnswer.cell, heldOf(mapId, cellAnswer, askedTurn, held));",
     "tests": [
       "test/scenes/yardcellsync.test.js"
     ],

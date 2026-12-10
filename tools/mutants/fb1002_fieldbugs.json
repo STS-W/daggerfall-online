@@ -2,8 +2,8 @@
   {
     "name": "HELM-NET-busy-never-asked",
     "file": "src/scenes/fishHost.js",
-    "old": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || !inWater()) return [];",
-    "new": "      if (dungeon || !foragingToolIn(entity, FT.FishingNet) || !inWater()) return [];",
+    "old": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];",
+    "new": "      if (dungeon || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];",
     "tests": [
       "test/scenes/fb1002_fieldbugs.test.js"
     ]
@@ -11,8 +11,8 @@
   {
     "name": "HELM-NET-busy-read-backwards",
     "file": "src/scenes/fishHost.js",
-    "old": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || !inWater()) return [];",
-    "new": "      if (dungeon || !host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || !inWater()) return [];",
+    "old": "      if (dungeon || host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];",
+    "new": "      if (dungeon || !host.busy?.() || !foragingToolIn(entity, FT.FishingNet) || (!inWater() && !yardShore())) return [];",
     "tests": [
       "test/scenes/fb1002_fieldbugs.test.js"
     ]

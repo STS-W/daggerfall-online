@@ -8,7 +8,8 @@
 // (settleStaleYardCells); a reader is answered the moved cells alone (yardCellsOf), kept YARDS_KEPT_S (yardCellsKept).
 import { DB_ROOT, replicaDb, bookmarkOf } from './service.js';
 import { homeMapIdOk, homeBuildingKeyOk } from '../../src/net/homeLaw.js';
-import { decorYardPieceOf, decorYardHighOk } from '../../src/net/decorLaw.js';
+import { farmFieldsForRead } from '../../src/net/farmLaw.js';
+import { DECOR_YARD_POS_MAX, decorYardPieceOf, decorYardHighOk } from '../../src/net/decorLaw.js';
 import { yardCellOf, yardCellAskOf, YARD_CELL_PIECES_MAX } from '../../src/net/yardCellLaw.js';
 import { shapeOf, keptPast, KEPT_BOARD_MAX_BYTES } from './keptBoard.js';
 import { pieceOfRow } from './decor.js';
@@ -142,7 +143,17 @@ function yardsOfRows(/** @type {any[]} */ rows) {
   const byBuilding = new Map();
   for (const row of rows) {
     const piece = pieceOfRow(row);
-    if (!piece || !decorYardPieceOf(piece) || !decorYardHighOk(piece)) continue;
+    if (
+      !piece ||
+      !decorYardPieceOf(
+        piece,
+        piece.pos.some((v) => Math.abs(v) > DECOR_YARD_POS_MAX)
+          ? farmFieldsForRead(row.map_id, row.building_key)
+          : null,
+      ) ||
+      !decorYardHighOk(piece)
+    )
+      continue;
     if (!byBuilding.has(row.building_key)) byBuilding.set(row.building_key, []);
     byBuilding.get(row.building_key)?.push(piece);
   }

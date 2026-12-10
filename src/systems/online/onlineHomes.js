@@ -44,7 +44,6 @@ import {
   HOME_ENTRY_DEFAULT,
   homeMapIdOk,
   homeBuildingKeyOk,
-  homePriceOk,
   homeMayEnter,
   rentPriceOk,
   rentDaysLeft,
@@ -53,7 +52,7 @@ import {
   homeDeedOf, // FIELD BUGS 2026-10-04d KNIGHT-HOUSE: the deed a save holds to a building, as the service's hold reads it
   regionDeedsOf, // HOUSES-3: a region's three deeds
 } from '../../net/homeLaw.js';
-import { homeListedOff } from '../../net/homeListingLaw.js'; // FOUNDATION F3: a building its row takes off the market
+import { homeListedOff, homePurchasePriceOk } from '../../net/homeListingLaw.js'; // FOUNDATION F3: a building its row takes off the market
 import { homeSceneName } from '../../net/homeScene.js'; // HOME-POUR: the home's scene, one name for the client and the service
 import { ARENA_TEXT } from '../arena/arenaText.js'; // ARENA4b: the bank's letter for a home the arena displaced
 import { RENT_VERB, rentRowLabel, rentTenantLabel } from '../homeRent.js'; // HOME-RENT: the door's rows for a room to rent
@@ -714,6 +713,7 @@ export function createOnlineHomes({
                   ? { vacant: h.rent.vacant, from: h.rent.from }
                   : null,
               tenant: Number.isSafeInteger(h.tenant) && h.tenant > 0 ? h.tenant : null,
+              ...(h.plants ? { plants: h.plants } : {}),
               look: homeLookOf(h.look ?? null), // HOME-LOOK: how its owner painted it (null: the town's own)
               guildmate: h.guildmate === true, // GUILD1d: the playing character is in the owner's character's guild
               // GUILD1d: A GUILD'S HALL - its guild's name, tag and heraldry, whether the playing character is a member and
@@ -1083,6 +1083,14 @@ export function createOnlineHomes({
     release,
     setEntry,
     setLook,
+    async farm(mapId, buildingKey, act) {
+      const id = idOf(mapId);
+      const r = await api.farm({ ...act, mapId: id, buildingKey, character: character() });
+      const row = towns.get(id)?.homes.get(buildingKey);
+      if (r?.ok && row && JSON.stringify(row.plants ?? {}) !== JSON.stringify(r.data.plants))
+        wrote(id, buildingKey, { ...row, plants: r.data.plants });
+      return r;
+    },
     vote,
     homesIn,
     bump,
@@ -1151,7 +1159,7 @@ export async function buyOnlineHome(
   { mapId, buildingKey, region, price, afford, pay, refund = null, realm = null, ground = null },
 ) {
   // DECOR-ROOMY: `ground` [m2, town blocks], the price's own measure
-  if (!homePriceOk(price)) return { ok: false, error: 'bad-home' };
+  if (!homePurchasePriceOk(mapId, buildingKey, price, homeClaimLayout(mapId))) return { ok: false, error: 'bad-home' };
   // AUDIT MERGE-PLUS A1: ONE CLAIM A HOUSE AT A TIME. The registry is written only when the claim answers, so until
   // then the door went on offering "Buy it" - a second press sent a second claim, the service answered it `repeat`
   // (the house was already this player's) and this paid again: 42,000 twice for one house. A buy already out for the

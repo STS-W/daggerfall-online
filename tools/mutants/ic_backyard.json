@@ -62,8 +62,8 @@
   {
     "name": "IC-BACKYARD-the-turn-unread",
     "file": "src/scenes/homeYards.js",
-    "old": "const onLot = (lot, x, z, pad = 0) => { const [u, v] = lotAxes(lot, x, z); return inRect(u, v, lot.lot, pad); };",
-    "new": "const onLot = (lot, x, z, pad = 0) => inRect(x, z, lot.lot, pad);",
+    "old": "const onLot = (lot, x, z, pad = 0) => { const [u, v] = lotAxes(lot, x, z);",
+    "new": "const onLot = (lot, x, z, pad = 0) => { const [u, v] = [x, z];",
     "tests": [
       "test/world/worldWide/ic_backyard.test.js"
     ],
@@ -122,8 +122,8 @@
   {
     "name": "IC-BACKYARD-the-frames-block-dropped",
     "file": "src/scenes/pixelBuild.js",
-    "old": ", block: b.blockName, record: placed.recordIndex });",
-    "new": " });",
+    "old": ", block: b.blockName, record: placed.recordIndex, fields:",
+    "new": ", fields:",
     "tests": [
       "test/world/worldWide/ic_backyard.test.js"
     ],

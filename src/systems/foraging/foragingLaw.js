@@ -152,8 +152,8 @@ export const CHECK_ORDER = Object.freeze({
   [FT.Basket]: Object.freeze(['inside', 'town', 'daylight', 'sea', 'enemies', 'encumbered']), // IL_267e-IL_27b1
 });
 
-/**
- * @typedef {object} ForagingWorld What the checks ask the world (the install fills it).
+/** @typedef {object} ForagingWorld
+ * @property {boolean} [ownYard]
  * @property {boolean} inside            PlayerEnterExit.IsPlayerInside (a building or a dungeon)
  * @property {boolean} insideDungeon     IsPlayerInsideDungeon
  * @property {boolean} insideCastle      IsPlayerInsideDungeonCastle
@@ -194,12 +194,15 @@ function checkFails(check, w) {
     case 'dungeon':
       return !!w.insideDungeon && !(w.swimming && w.climate === CLIMATES.Ocean);
     case 'town':
-      return isPlayerInTown(w.locationType, {
-        mustBeInLocationRect: true,
-        mustBeOutside: true,
-        inLocationRect: !!w.inLocationRect,
-        inside: !!w.inside,
-      });
+      return (
+        !w.ownYard &&
+        isPlayerInTown(w.locationType, {
+          mustBeInLocationRect: true,
+          mustBeOutside: true,
+          inLocationRect: !!w.inLocationRect,
+          inside: !!w.inside,
+        })
+      );
     case 'daylight':
       return !isForagingDaylight(w.hour);
     case 'sea':

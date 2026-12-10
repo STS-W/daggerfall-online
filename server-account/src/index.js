@@ -295,6 +295,7 @@ import { claimMaul, SEASON_MAUL_STATUS } from './seasonClaim.js';   // AUDIT LAN
 import { maulUnproved } from './seasonClaim.js';   // and, under EVENT_KILLS=server, the relay's proof of the Colossus's kill
 import { claimQl, QL_STATUS } from './questlines.js';   // QL12: a questline's step claimed - what the service witnessed, paid
 import { voteHome } from './homeVotes.js';   // HOME-VOTE: a town's word on a player's house
+import { tendHomeFarm } from './homeFarms.js';
 import { claimHome, releaseHome, setHomeEntry, homesInTown, homesOf, setHomeLook, homeLayoutsKept, arenaMoveHome, arenaMovesOf, arenaMoveSeen, holdDeed, inheritHome } from './homes.js';   // HOME1: the online homes' routes; HOME-LOOK: its outside; WD3: the towns' layouts; ARENA4b: the homes the arena displaced, moved; FIELD BUGS 2026-10-04d KNIGHT-HOUSE: a deed held
 import { homeTransfer } from './homeTransfer.js';   // a house offered to one account, accepted as one write
 import { roomsOf, offerRoom, withdrawRoom, rentRoom, collectRent } from './rent.js';   // HOME-RENT: a home's rooms, rented
@@ -2090,6 +2091,10 @@ const service = {
           const r = await voteHome(ctx, who.player, body);
           if (!('error' in r)) return json(r, 200, origin);
           return no(r.error, r.error === 'no-home' ? 404 : r.error === 'vote-rate' ? 429 : r.error === 'vote-own' || r.error === 'vote-young' ? 403 : 400, origin);
+        }
+        if (path === '/v1/homes/farm') {
+          const r = await tendHomeFarm(hctx, who.player, body);
+          return r.error ? no(r.error, r.error === 'no-home' ? 403 : 409, origin) : json(r, 200, origin);
         }
         if (path === '/v1/homes/look') {   // HOME-LOOK: how a home looks outside - its owner's character's (GUILD-YARD: a hall's, its keepers')
           const r = await setHomeLook(hctx, who.player, body);
