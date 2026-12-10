@@ -75,7 +75,8 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
   let own = true,
     material = 'food:apple',
     revision = 1,
-    rank = 1;
+    held = 4999;
+  const rank = 50;
   const calls = [],
     said = [],
     awards = [];
@@ -96,8 +97,8 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
   const book = {
     state: { open: true, today: {}, caps: { stores: 5000 } },
     stale: () => false,
-    track: () => ({ rank, specs: {} }),
-    storesWorkable: () => 0,
+    track: () => ({ rank, specs: { 50: 'gardener' } }),
+    storesWorkable: () => held,
     pump() {},
     pixel: () => null,
     askPixels: async () => [],
@@ -123,7 +124,7 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
         };
       return {
         ok: true,
-        data: { qty: 1, material, xp: 1, ready: 259300, track: { profession: 'herbalism', rank } },
+        data: { qty: 2, material, xp: 1, ready: 259300, track: { profession: 'herbalism', rank } },
       };
     },
   });
@@ -159,6 +160,12 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
   assert.equal(gather.marks([0, 0, 0]).length, 1);
   assert.equal(gather.useTool(FT.Basket), 'taken');
   assert.match(said.at(-1), /basket/i);
+  const ripe = kind.looseNodesOf({})[0];
+  const ctx = { entity, rank: () => rank, specs: (p) => book.track(p).specs };
+  assert.match(kind.plan(ripe, ctx).rest, /room for 2 in Stores/);
+  assert.equal(kind.plan(ripe, { ...ctx, specs: () => ({ 50: 'botanist' }) }).ready, true);
+  held--;
+  gather.tick(0.016);
   assert.equal(gather.press(), true);
   assert.equal(gather.cancel(), true);
   assert.equal(calls.filter((c) => c.action === 'pick').length, 0);
@@ -178,11 +185,11 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
     act: { clean: false, bruised: false },
   });
   assert.equal(awards.length, 1);
+  assert.equal(awards[0].qty, 2);
   assert.equal(gather.marks([0, 0, 0]).length, 0);
   assert.match(kind.plan(kind.looseNodesOf({})[0], { entity, rank: () => 1 }).rest, /Growing/);
   material = 'p1:19';
   revision++;
-  rank = 10;
   gather.tick(0.016);
   await turn();
   gather.tick(0.016);

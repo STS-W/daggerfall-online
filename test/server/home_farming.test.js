@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { BAG_TEMPLATE } from '../../src/net/bagLaw.js';
 import assert from 'node:assert/strict';
-import { PROF_XP_MAX } from '../../src/net/professionLaw.js';
+import { PROF_XP_MAX, STORES_MAX, xpForRank } from '../../src/net/professionLaw.js';
 import { realmJoinAt, realmAt, layRecord, recordOf } from '../realmSeat.mjs';
 import { standService, T0 } from '../accountDb.mjs';
 import { farmProperty, farmSpot } from '../../src/net/farmLaw.js';
@@ -129,7 +129,7 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.equal(fresh.body.beds.find((b) => b.id === 'bed1').material, null);
 });
 
-test('a built-in tier 2 bed matures in four days and a tier 3 replacement grows and regrows in six', async (t) => {
+test('a tier 3 replacement regrows in six days and yields two units when the picker takes Gardener', async (t) => {
   let now = T0;
   t.mock.method(Date, 'now', () => now * 1000);
   const { call, env, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
@@ -165,7 +165,7 @@ test('a built-in tier 2 bed matures in four days and a tier 3 replacement grows 
   assert.equal(farmSpot(await bed(), 0).ready, ready);
   env.DB._raw
     .prepare("INSERT INTO prof_tracks(player,char_id,profession,xp,updated_at) VALUES(?,?,'herbalism',?,?)")
-    .run(owner.id, character, PROF_XP_MAX, now);
+    .run(owner.id, character, xpForRank(50), now);
   const pick = { action: 'pick', method: 'sickle', revision: 1, ready };
   now = ready - 1;
   assert.equal((await plot(pick)).body.error, 'farm-growing');
@@ -175,6 +175,31 @@ test('a built-in tier 2 bed matures in four days and a tier 3 replacement grows 
   assert.equal(harvest.ready, now + 6 * DAY_S);
   const { picks } = (await plot({ action: 'status' })).body;
   assert.equal(picks.find((p) => p.slot === 'crop5' && p.plant === 0).ready_at, harvest.ready);
+
+  now = harvest.ready;
+  const perk = await call(
+    '/v1/prof/spec',
+    {
+      character,
+      profession: 'herbalism',
+      rank: 50,
+      spec: 'gardener',
+      rid: 'farm-gardener',
+    },
+    owner.secret,
+  );
+  assert.equal(perk.body.track.specs[50], 'gardener');
+  const stock = env.DB._raw.prepare('UPDATE prof_stores SET qty=? WHERE player=? AND char_id=? AND material=?');
+  const nextPick = { ...pick, ready: now };
+  stock.run(STORES_MAX - 1, owner.id, character, harvest.material);
+  assert.equal((await plot(nextPick)).body.error, 'stores-full');
+  stock.run(STORES_MAX - 2, owner.id, character, harvest.material);
+  const attempts = await Promise.all([plot(nextPick), plot(nextPick)]);
+  assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 409]);
+  const second = attempts.find((r) => r.status === 200).body;
+  assert.deepEqual([second.qty, second.store.loose, second.ready], [2, STORES_MAX, now + 6 * DAY_S]);
+  assert.equal(second.xp, harvest.xp);
+  assert.equal(second.track.xp, harvest.track.xp + harvest.xp);
 });
 
 test('a higher-tier plant requires rank and sickle, pays the clean or bruised wild XP fraction and stops at the XP cap', async (t) => {

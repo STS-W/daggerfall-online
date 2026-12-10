@@ -7,7 +7,7 @@ import {
   publicPlants,
   canPlant,
   farmGrowDays,
-  FARM_YIELD,
+  farmYield,
   farmPlantCount,
 } from '../../src/net/farmLaw.js';
 import { LOOSE_ORIGIN } from '../../src/net/bagLaw.js';
@@ -99,6 +99,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     const row = await trackRow(db, player.id, character, 'herbalism');
     const track = trackView(row, 'herbalism', nowS);
     if (!tierOpen(track.rank, crop.tier)) return { error: 'prof-rank' };
+    const qty = farmYield(track.specs);
     const clean =
       crop.tier > 1 && ((act?.clean === true && act?.bruised !== true) || track.specs[100] === 'apothecarys-friend');
     const firm = await firmStatsOf(db, player, env, character);
@@ -109,7 +110,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       .prepare(
         `UPDATE homes SET farm_write=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7
       AND COALESCE((SELECT ready_at FROM home_crop_picks WHERE map_id=?1 AND building_key=?2 AND slot=?8 AND plant=?9),?10)=?11
-      AND COALESCE((SELECT SUM(qty) FROM prof_stores WHERE player=?3 AND char_id=?4 AND material=?12),0) <= ${STORES_MAX - FARM_YIELD}
+      AND COALESCE((SELECT SUM(qty) FROM prof_stores WHERE player=?3 AND char_id=?4 AND material=?12),0) <= ?14
       AND COALESCE((SELECT xp*10+farm_xp_tenths FROM prof_tracks WHERE player=?3 AND char_id=?4 AND profession='herbalism'),0)=?13`,
       )
       .bind(
@@ -123,6 +124,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         due,
         old.material,
         track.xp * 10 + (row?.farm_xp_tenths ?? 0),
+        STORES_MAX - qty,
       );
     const args = [mapId, buildingKey, stamp];
     const next = farmReadyAt(nowS, old.material);
@@ -136,10 +138,10 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         .bind(...args, slot, plant, next),
       db
         .prepare(
-          `INSERT INTO prof_stores(player,char_id,material,origin,qty) SELECT ?4,?5,?6,?7,${FARM_YIELD} WHERE ${wrote}
+          `INSERT INTO prof_stores(player,char_id,material,origin,qty) SELECT ?4,?5,?6,?7,?8 WHERE ${wrote}
         ON CONFLICT(player,char_id,material,origin) DO UPDATE SET qty=qty+excluded.qty`,
         )
-        .bind(...args, player.id, character, old.material, old.origin),
+        .bind(...args, player.id, character, old.material, old.origin, qty),
       db
         .prepare(
           `INSERT INTO prof_tracks(player,char_id,profession,xp,farm_xp_tenths,updated_at) SELECT ?4,?5,'herbalism',?6,?7,?8 WHERE ${wrote}
@@ -152,7 +154,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         .prepare('SELECT COALESCE(SUM(qty),0) AS qty FROM prof_stores WHERE player=? AND char_id=? AND material=?')
         .bind(player.id, character, old.material)
         .first();
-      if (held + FARM_YIELD > STORES_MAX) return { error: 'stores-full' };
+      if (held + qty > STORES_MAX) return { error: 'stores-full' };
       // A concurrent pick of a different plant can advance the Herbalism track. Recalculate the award
       // once against that track. The original plant revision and ready time still have to match.
       if (retryClaim) return tendHomeFarm(ctx, player, body, env, false);
@@ -161,7 +163,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     return {
       ok: true,
       material: old.material,
-      qty: FARM_YIELD,
+      qty,
       xp,
       ready: next,
       track: trackView(await trackRow(db, player.id, character, 'herbalism'), 'herbalism', nowS),

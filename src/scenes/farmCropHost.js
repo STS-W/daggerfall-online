@@ -1,5 +1,5 @@
 // Planted crops use the wild herb act. The home service owns their real-time growth cycles.
-import { farmSpot } from '../net/farmLaw.js';
+import { farmSpot, farmYield } from '../net/farmLaw.js';
 import { plantingMaterial, takePlantingItem } from '../net/farmItems.js';
 import { FT } from '../systems/foraging/foragingLaw.js';
 import { foragingToolIn } from '../systems/foraging/foragingInstall.js';
@@ -71,7 +71,7 @@ export function farmCropKind({
     return standing?.mapId === node.map && standing.bk === node.bk;
   }
   const name = (node) => (node.bed?.material ? materialLabel(node.bed.material) : 'Planting soil');
-  function plan(node, { entity, rank, tool }) {
+  function plan(node, { entity, rank, specs, tool }) {
     const base = { id: 'pick', harvest: 'herbs', profession: 'herbalism', verb: `Pick ${name(node)}`, ready: false };
     if (tool === FT.Basket) return { ...base, rest: 'Baskets cannot pick planted crops' };
     if (!node.owner) return { ...base, rest: 'Stand in your own yard' };
@@ -84,7 +84,9 @@ export function farmCropKind({
     if (!tierOpen(rank('herbalism'), tier))
       return { ...base, rest: `Needs Herbalism ${TIER_RANKS[tier - 1]}`, needsRank: TIER_RANKS[tier - 1] };
     if (tier > 1 && !foragingToolIn(entity, FT.Sickle)) return { ...base, rest: 'Needs a Sickle' };
-    if (book.storesWorkable(node.bed.material) >= STORES_MAX) return { ...base, rest: 'Stores full' };
+    const qty = farmYield(specs?.('herbalism'));
+    if (book.storesWorkable(node.bed.material) + qty > STORES_MAX)
+      return { ...base, rest: `Needs room for ${qty} in Stores` };
     return { ...base, ready: true, rest: `Herbalism ${rank('herbalism')}` };
   }
   function openSoil(node, entity) {

@@ -4,7 +4,7 @@ import survey from './farmProperties.json' with { type: 'json' };
 import { material as materialOf } from './nodeLaw.js';
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
 
-export const FARM_YIELD = 1;
+export const farmYield = (specs) => (specs?.[50] === 'gardener' ? 2 : 1);
 export const GARDEN_SLOTS = ['bed1', 'bed2', 'bed3', 'bed4'];
 const plantable = new Set([
   ...Object.entries(PLANT_GROUP_TEMPLATES).flatMap(([group, ids]) => ids.map((id) => `${group}:${id}`)),

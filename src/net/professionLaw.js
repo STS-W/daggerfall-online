@@ -221,7 +221,7 @@ const OWN_CHOICES = Object.freeze({
   }),
   herbalism: Object.freeze({
     50: pair(
-      spec('gardener', 'Gardener', 'Common herbs yield +1.'),
+      spec('gardener', 'Gardener', 'Common wild herbs yield one extra unit. Each planted crop yields two.'),
       spec('botanist', 'Botanist', 'The steady window +50%.'),
     ),
     100: pair(
