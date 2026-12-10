@@ -64,14 +64,14 @@ import { pickActivatableHit } from '../player/activate.js';
 import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
-import { isGardenSlot, gardenSlots, gardenBuildCost, gardenFoot, GARDEN_CLEARANCE, GARDEN_ACCESS_CLEARANCE, meetsGardenClearance, farmProperty, farmPose, SOIL_RADIUS, inField } from '../net/farmLaw.js';
+import { isGardenSlot, gardenSlots, gardenBuildCost, GARDEN_CLEARANCE, GARDEN_ACCESS_CLEARANCE, meetsGardenClearance, farmProperty, farmPose, SOIL_RADIUS, inField } from '../net/farmLaw.js';
 import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
 import { walletReserve } from '../net/realm/realmGoldLaw.js';
 import { farmCenter } from './farmVisibility.js';
 import { gardenOnGrid, gardenSoilTile, gardenSpotsAt } from '../net/gardenGround.js';
 import { FABRIC_KIND } from '../world/urban/townFabric.js';
 import { NAV_CELL } from '../world/city/cityNavigation.js';
-import { furnitureClearsFarm, farmFootprint, farmSiteClear, sameFarmPose, withoutFarmPiece } from '../net/farmSite.js';
+import { furnitureClearsFarm, squareFoot, farmSiteClear, sameFarmPose, withoutFarmPiece } from '../net/farmSite.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { nearbyCrops } from './farmPlots.js';
 import { DECOR_YARD_CAP, DECOR_SCALE_MAX, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
@@ -1348,8 +1348,12 @@ export function createHomeYards(deps) {
     const layout = homeClaimLayout(yard.mapId);
     const profile = farmProperty(yard.mapId, yard.bk, layout);
     const gardenLot = lotOfFrame({ ...yard.frame, fields: null });
+    const originalLot = gardenLot && { bounds: gardenLot.lot, turn: 'turn' in gardenLot ? gardenLot.turn : 0 };
     let parcelClear;
-    if (entryOf(yard)?.tilemapBytes)
+    let readingParcel = false;
+    function loadGardenParcel() {
+      if (readingParcel) return;
+      readingParcel = true;
       import('../net/gardenParcels.js')
         .then(async ({ gardenParcel, gardenParcelClear }) => {
           const parcel = await gardenParcel(yard.mapId, yard.bk, layout);
@@ -1358,6 +1362,7 @@ export function createHomeYards(deps) {
         .catch(() => {
           parcelClear = () => false;
         });
+    }
     const plants = home().plants ?? {};
     const moves = [
       ...gardenSlots(plants).map((slot) => ({
@@ -1387,7 +1392,7 @@ export function createHomeYards(deps) {
       const pose = { ...spec, yaw: piece.rot[0], scale: piece.scale };
       // A rotated bed can wrap around a wall corner. Check the ground under each mound.
       const spots = spec.species ? [[x, z]] : gardenSpotsAt([x, z], pose);
-      const foot = spec.species ? farmFootprint(pose) : gardenFoot(1);
+      const foot = squareFoot(spec.species ? FARM_ANIMALS[spec.species].radius * pose.scale : SOIL_RADIUS);
       for (const [sx, sz] of spots) {
         const lotWhy = yardWhyNot(
           [sx, lot.y, sz],
@@ -1412,7 +1417,10 @@ export function createHomeYards(deps) {
             'Choose clear soil in the original yard, away from doors, paving, plants, livestock and furniture.',
           );
       if (!spec.species) {
-        if (entryOf(yard)?.tilemapBytes && !parcelClear) return t('farm.checkingYard', 'Checking the yard…');
+        if (entryOf(yard)?.tilemapBytes && !parcelClear) {
+          loadGardenParcel();
+          return t('farm.checkingYard', 'Checking the yard…');
+        }
         if (parcelClear && !parcelClear([x, z], pose)) return blocked;
         const p = entryOf(yard);
         for (const [dx, dz] of spots) {
@@ -1447,7 +1455,7 @@ export function createHomeYards(deps) {
             return blocked;
         }
       }
-      if (!farmSiteClear([x, z], pose, profile, remaining, yard.pool.list())) return blocked;
+      if (!farmSiteClear([x, z], pose, profile, remaining, yard.pool.list(), originalLot)) return blocked;
       const radius = (FARM_ANIMALS[spec.species]?.radius ?? SOIL_RADIUS) * pose.scale;
       for (const [sx, sz] of spots) {
         const point = [origin[0] + sx, origin[1] + lot.y, origin[2] + sz];
@@ -1485,6 +1493,7 @@ export function createHomeYards(deps) {
       if (spec.slot) {
         const from = {
           offset: spec.from.offset,
+          ...(spec.from.gardenId && { gardenId: spec.from.gardenId }),
           ...(spec.slot === 'stock' ? {} : { size: spec.from.size ?? 4 }),
           ...farmPose(spec.from),
         };
@@ -1529,7 +1538,7 @@ export function createHomeYards(deps) {
         const answer = await deps.homes.farm(yard.mapId, yard.bk, {
           action: 'remove-garden',
           slot: spec.slot,
-          from: { offset: spec.from.offset, size: spec.from.size ?? 4, ...farmPose(spec.from) },
+          from: { gardenId: spec.from.gardenId, offset: spec.from.offset, size: spec.from.size ?? 4, ...farmPose(spec.from) },
         });
         deps.say?.(
           answer?.ok

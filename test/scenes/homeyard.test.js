@@ -357,7 +357,7 @@ test('a garden opens the furniture preview and saves the adjusted mounds only on
 });
 
 test('the Move control previews a planted garden at the cursor and keeps its previous pose until confirmed', async () => {
-  const from = { offset: [-7, 2], size: 2, yaw: 90, scale: 0.75, spots: { 0: 'food:apple' } };
+  const from = { gardenId: 'garden-seven', offset: [-7, 2], size: 2, yaw: 90, scale: 0.75, spots: { 0: 'food:apple' } };
   const writes = [];
   const w = world({
     pieces: [],
@@ -394,7 +394,7 @@ test('the Move control previews a planted garden at the cursor and keeps its pre
   assert.equal(writes[0].action, 'move-farm');
   assert.equal(writes[0].slot, 'bed7');
   assert.equal(writes[0].scale, undefined);
-  assert.deepEqual(writes[0].from, { offset: [-7, 2], size: 2, yaw: 90, scale: 0.75 });
+  assert.deepEqual(writes[0].from, { gardenId: 'garden-seven', offset: [-7, 2], size: 2, yaw: 90, scale: 0.75 });
   assert.equal(writes[0].size, 3);
   assert.notDeepEqual(writes[0].offset, from.offset);
 });

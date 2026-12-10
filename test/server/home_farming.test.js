@@ -193,8 +193,14 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
     .prepare("INSERT INTO prof_carried(player,char_id,material,origin,qty) VALUES(?,?,'food:apple','bought',3)")
     .run(owner.id, character);
   assert.equal((await plot({ action: 'status' }, visitor)).body.error, 'no-home');
+  const initial = await status();
+  assert.ok(initial.stamp);
+  assert.equal((await plot({ action: 'status', stamp: initial.stamp })).body.unchanged, true);
   assert.equal((await plot({ ...place, offset: [9999, 9999] })).body.error, 'bad-garden-site');
-  assert.equal((await plot(place)).status, 200);
+  const placed = await plot(place);
+  assert.equal(placed.status, 200);
+  seed.gardenId = placed.body.plants.bed1.gardenId;
+  assert.ok(seed.gardenId);
   assert.equal((await plot(place)).body.error, 'bad-garden-site');
   assert.equal((await plant({ ...seed, source: 'wagonItems' })).body.error, 'farm-item-gone');
   assert.equal((await plant({ ...seed, index: 99 })).body.error, 'farm-item-gone');
@@ -212,7 +218,15 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.equal((await spot('bed1', 1)).material, null);
   assert.equal((await spot('bed1', 0)).ready, T0 + 2 * DAY_S);
   assert.equal((await plant()).body.error, 'farm-changed');
-  const pick = { action: 'pick', slot: 'bed1', plant: 0, revision: 1, ready: T0 + 2 * DAY_S, method: 'hand' };
+  const pick = {
+    action: 'pick',
+    slot: 'bed1',
+    gardenId: seed.gardenId,
+    plant: 0,
+    revision: 1,
+    ready: T0 + 2 * DAY_S,
+    method: 'hand',
+  };
   now += 2 * DAY_S - 1;
   assert.equal((await plot(pick)).body.error, 'farm-growing');
   now++;
@@ -247,7 +261,7 @@ test('plant one carried item at the chosen spot, replace it permanently, and reg
   assert.equal((await spot('crop3', 1)).revision, 0);
   const town = await call('/v1/homes/town', { mapId, character: visitor.character }, visitor.secret);
   assert.deepEqual(town.body.homes.find((h) => h.buildingKey === buildingKey).plants, {
-    bed1: { offset: [8, 2], spots: { 0: 'p1:19', 1: 'food:apple' } },
+    bed1: { gardenId: seed.gardenId, offset: [8, 2], spots: { 0: 'p1:19', 1: 'food:apple' } },
     crop3: { spots: { 0: 'food:apple' } },
   });
   const realm = await realmJoinAt(env, owner.secret, character);
@@ -488,11 +502,13 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
     (await read()).body.homes.find((h) => h.buildingKey === buildingKey).farmRest['animal-sheep:0'],
     first.ready,
   );
-  const buy = { action: 'buy-animal', species: 'chicken', offset: [4, 5] };
+  const buy = { action: 'buy-animal', species: 'chicken', offset: [-8, -8] };
   assert.equal((await act({ ...buy, offset: profile.animals.sheep[0] })).body.error, 'bad-stock-site');
   assert.equal((await act({ ...buy, offset: [1e5, 5] })).body.error, 'bad-stock-site');
+  assert.equal((await act({ ...buy, offset: [40, 40] })).body.error, 'bad-stock-site');
+  assert.equal(recordOf(env, character).goldPieces, save.goldPieces);
   const bought = (await act(buy)).body;
-  assert.deepEqual(bought.plants.stock, [{ species: 'chicken', offset: [4, 5] }]);
+  assert.deepEqual(bought.plants.stock, [{ species: 'chicken', offset: [-8, -8] }]);
   assert.equal(recordOf(env, character).goldPieces, save.goldPieces - 200);
   assert.equal((await act(buy)).body.error, 'bad-stock-site');
   env.DB._raw
@@ -513,13 +529,14 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
     action: 'move-farm',
     slot: 'stock',
     plant: 0,
-    from: { offset: [4, 5] },
-    offset: [6, 2],
+    from: { offset: [-8, -8] },
+    offset: [2.5, 12.5],
     yaw: 180,
     scale: 1.25,
   };
+  assert.equal((await act({ ...move, offset: [40, 40] })).body.error, 'bad-stock-site');
   assert.deepEqual((await act(move)).body.plants.stock, [
-    { species: 'chicken', offset: [6, 2], yaw: 180, scale: 1.25 },
+    { species: 'chicken', offset: [2.5, 12.5], yaw: 180, scale: 1.25 },
   ]);
   assert.equal((await act(move)).body.error, 'farm-changed');
   assert.equal((await act({ ...skin, slot: 'stock' })).body.error, 'animal-resting');
@@ -580,7 +597,9 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   assert.ok((await act({ action: 'status' })).body.beds.some((b) => b.id === 'bed5'));
   const item = { group: 'MiscellaneousIngredients1', templateIndex: 63, stackCount: 1 };
   layRecord(env, character, { ...recordOf(env, character), items: [item] });
+  const gardenId = (await act({ action: 'status' })).body.beds[0].gardenId;
   const sow = await act({
+    gardenId,
     action: 'plant',
     slot: 'bed1',
     plant: 0,
@@ -593,7 +612,7 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   assert.equal(sow.status, 200);
   const status = (await act({ action: 'status' })).body;
   assert.equal(status.beds[0].spots[0].ready - sow.body.now, 6 * DAY_S);
-  const move = { action: 'move-farm', slot: 'bed1', from: { offset: sites[0] }, offset: [-6, 12], yaw: 90 };
+  const move = { action: 'move-farm', slot: 'bed1', from: { gardenId, offset: sites[0] }, offset: [-6, 12], yaw: 90 };
   assert.equal((await act({ ...move, offset: sites[1] })).body.error, 'bad-garden-site');
   assert.equal((await act({ ...move, scale: 1.5 })).body.error, 'bad-garden-site');
   assert.equal((await act({ ...move, realm: undefined })).status, 200);
@@ -618,10 +637,48 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   assert.equal(purse(), 0);
   layRecord(env, character, { ...recordOf(env, character), goldPieces: 200 });
   assert.equal((await act({ action: 'place-garden', size: 1, offset: sites[0] })).status, 200);
-  const saved = (await act({ action: 'status' })).body.beds;
+  const rebuilt = (await act({ action: 'status' })).body;
+  const replacement = rebuilt.beds.find((b) => b.id === 'bed1');
+  assert.notEqual(replacement.gardenId, gardenId);
+  const previous = { gardenId, size: 1, offset: sites[0] };
+  assert.equal((await act({ action: 'remove-garden', slot: 'bed1', from: previous })).body.error, 'farm-changed');
+  assert.equal((await act({ ...move, from: previous })).body.error, 'farm-changed');
+  assert.equal(
+    (await act({ action: 'plant', slot: 'bed1', gardenId, plant: 0, revision: 0 })).body.error,
+    'farm-changed',
+  );
+  const fresh = await act({ action: 'status', stamp: rebuilt.stamp });
+  assert.equal(fresh.body.unchanged, true);
+  assert.equal(fresh.body.picks, undefined);
+  const saved = (await act({ action: 'status', stamp: status.stamp })).body.beds;
   assert.equal(saved.find((b) => b.id === 'bed1').spots, undefined);
   assert.deepEqual(saved.find((b) => b.id === 'bed5').offset, fifth.offset);
   assert.equal(purse(), 0);
+  layRecord(env, character, { ...recordOf(env, character), items: [item] });
+  assert.equal(
+    (
+      await act({
+        action: 'plant',
+        slot: 'bed1',
+        gardenId: replacement.gardenId,
+        plant: 0,
+        revision: 0,
+        source: 'items',
+        index: 0,
+        material: 'reagent:nectar',
+      })
+    ).status,
+    200,
+  );
+  assert.equal((await act({ action: 'remove-garden', slot: 'bed1', from: previous })).body.error, 'farm-changed');
+  assert.equal(
+    (await act({ action: 'remove-garden', slot: 'bed1', from: { size: 1, offset: sites[0] } })).body.error,
+    'farm-changed',
+  );
+  const planted = (await act({ action: 'status', stamp: rebuilt.stamp })).body;
+  const current = planted.beds.find((b) => b.id === 'bed1');
+  assert.equal(current.spots[0].material, 'reagent:nectar');
+  assert.ok(current.spots[0].ready > planted.now);
 });
 
 test('account-wide crop and livestock limits race safely and reopen separately at midnight UTC', async (t) => {

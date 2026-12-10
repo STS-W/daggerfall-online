@@ -8,8 +8,9 @@ import {
   livestockYield,
   wearFarmKnife,
 } from '../../src/net/farmAnimals.js';
+import { gardenParcel } from '../../src/net/gardenParcels.js';
 import { farmSiteClear } from '../../src/net/farmSite.js';
-import { farmPose, publicPlants, FARM_DAILY_LIMIT } from '../../src/net/farmLaw.js';
+import { farmPose, farmPoseOk, publicPlants, FARM_DAILY_LIMIT } from '../../src/net/farmLaw.js';
 import { DECOR_YARD_CAP } from '../../src/net/decorLaw.js';
 import { payFromSave } from '../../src/net/realm/realmGoldLaw.js';
 import { STORES_MAX, PROF_XP_MAX, harvestXp } from '../../src/net/professionLaw.js';
@@ -17,6 +18,13 @@ import { scaleXp, xpPct } from '../../src/net/firmament/firmamentLaw.js';
 import { profOpenFor, trackRow, trackView, storeOf } from './professions.js';
 import { firmStatsOf } from './firmament.js';
 import { prepareRealmRecord, mustChange, recordMovedOf, dropObjects, dropIfUnnamed } from './realm.js';
+
+export async function livestockParcel(map, key, layout, offset, pose) {
+  if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) return null;
+  const [x, z] = offset,
+    radius = FARM_ANIMALS[pose.species].radius * (pose.scale ?? 1);
+  return gardenParcel(map, key, layout, [x - radius, z - radius, x + radius, z + radius]);
+}
 
 export async function tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner, yardVersion }) {
   const { db, nowS } = ctx;
@@ -27,9 +35,10 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
   if (!Object.hasOwn(FARM_ANIMALS, species)) return { error: 'bad-animal' };
   const animal = FARM_ANIMALS[species];
   const update = (set, guard = '') =>
-    db.prepare(`UPDATE homes SET ${set}=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 ${guard}`);
+    db.prepare(`UPDATE homes SET ${set} WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 ${guard}`);
   let steps, response, changeSave;
   if (buy) {
+    if (!farmPoseOk(body)) return { error: 'bad-stock-site' };
     const offset = body.offset;
     if ((plots.stock?.length ?? 0) >= DECOR_YARD_CAP) return { error: 'stock-full' };
     const furniture = await db
@@ -43,12 +52,13 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
         profile,
         plots,
         furniture.results.map((p) => JSON.parse(p.place)),
+        await livestockParcel(map, key, home.layout, offset, body),
       )
     )
       return { error: 'bad-stock-site' };
     (plots.stock ??= []).push({ species, offset, ...farmPose(body) });
     steps = [
-      update('farm_plots', 'AND ' + yardVersion + '=?8').bind(
+      update('farm_plots=?5, farm_write=lower(hex(randomblob(16)))', 'AND ' + yardVersion + '=?8').bind(
         ...ids,
         JSON.stringify(plots),
         home.bought_at,
@@ -80,7 +90,7 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
     const ready = nowS + ANIMAL_REGROW_S;
     const stamp = crypto.randomUUID();
     steps = [
-      update('farm_write', 'AND ' + farmDailyRoom('livestock', '?8')).bind(
+      update('farm_write=?5', 'AND ' + farmDailyRoom('livestock', '?8')).bind(
         ...ids,
         stamp,
         home.bought_at,

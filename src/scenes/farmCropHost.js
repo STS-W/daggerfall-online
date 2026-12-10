@@ -11,26 +11,19 @@ import { tierOpen, TIER_RANKS, STORES_MAX } from '../net/professionLaw.js';
 import { materialLabel } from '../systems/professions/profItems.js';
 import { herbKind, PATCH_MARK } from './herbHost.js';
 
-export const farmKinds = (deps) => [farmCropKind(deps), farmCropKind({ ...deps, livestock: true })];
+export function farmKinds(deps) {
+  const status = farmStatus(deps);
+  return [farmCropKind(deps, status), farmCropKind({ ...deps, livestock: true }, status)];
+}
 
-export function farmCropKind({
-  book,
-  nearby,
-  yard,
-  home,
-  character,
-  request,
-  version,
-  planting = null,
-  now = Date.now,
-  livestock = false,
-}) {
-  const herbs = herbKind({ book });
+function farmStatus({ character, request, version, now = Date.now }) {
   const states = new Map();
-  const kind = livestock ? 'livestock' : 'crop';
-  let dailyActor, fullDay;
+  const limits = new Map();
+  function recordLimit(actor, kind, day) {
+    limits.set(kind, { actor, day });
+  }
   let lastTown, lastActor, lastVersion;
-  const pending = new Set();
+
   function ownerState(node) {
     const actor = character();
     const id = `${actor}:${node.map}:${node.bk}`;
@@ -48,6 +41,8 @@ export function farmCropKind({
         actor,
         at: -Infinity,
         loading: false,
+        loaded: false,
+        stamp: null,
         beds: new Map(),
         picks: new Map(),
         clock: 0,
@@ -57,26 +52,33 @@ export function farmCropKind({
     if (!state.loading && now() - state.at >= 15000) {
       state.loading = true;
       const writes = state.writes;
-      Promise.resolve(request(node.map, node.bk, { action: 'status' }))
+      Promise.resolve(request(node.map, node.bk, { action: 'status', ...(state.stamp && { stamp: state.stamp }) }))
         .then((answer) => {
-          if (state.writes !== writes) return;
+          if (states.get(id) !== state || state.writes !== writes) return;
           state.at = now();
           if (!answer?.ok) {
+            state.loaded = false;
+            state.stamp = null;
             state.beds.clear();
             return;
           }
-          if (answer.data.daily?.[kind] >= FARM_DAILY_LIMIT) {
-            dailyActor = actor;
-            fullDay = answer.data.daily.day;
+          const data = answer.data;
+          for (const kind of ['crop', 'livestock']) {
+            if (data.daily?.[kind] >= FARM_DAILY_LIMIT) recordLimit(actor, kind, data.daily.day);
           }
-          state.clock = answer.data.now - now() / 1000;
-          state.beds = new Map(answer.data.beds.map((b) => [b.id, b]));
-          state.picks = new Map(
-            answer.data.picks.map((currentPlan) => [`${currentPlan.slot}:${currentPlan.plant}`, currentPlan.ready_at]),
-          );
+          state.clock = data.now - now() / 1000;
+          if (!data.unchanged) {
+            state.beds = new Map(data.beds.map((b) => [b.id, b]));
+            state.picks = new Map(data.picks.map((p) => [p.slot + ':' + p.plant, p.ready_at]));
+            state.stamp = data.stamp;
+          }
+          state.loaded = true;
         })
         .catch(() => {
+          if (states.get(id) !== state || state.writes !== writes) return;
           state.at = now();
+          state.loaded = false;
+          state.stamp = null;
           state.beds.clear();
         })
         .finally(() => {
@@ -85,6 +87,26 @@ export function farmCropKind({
     }
     return state;
   }
+  return { states, ownerState, limits, recordLimit };
+}
+
+export function farmCropKind(deps, status = farmStatus(deps)) {
+  const {
+    book,
+    nearby,
+    yard,
+    home,
+    character,
+    request,
+    version,
+    planting = null,
+    now = Date.now,
+    livestock = false,
+  } = deps;
+  const { states, ownerState, limits, recordLimit } = status;
+  const herbs = herbKind({ book });
+  const kind = livestock ? 'livestock' : 'crop';
+  const pending = new Set();
   function place(node) {
     const standing = yard(node);
     return standing?.mapId === node.map && standing.bk === node.bk;
@@ -96,8 +118,12 @@ export function farmCropKind({
         ? materialLabel(node.bed.material)
         : t('farm.soil', 'Planting soil');
   function plan(node, { entity, rank, specs, tool }) {
+    const limit = limits.get(kind);
     const limited =
-      node.owner && dailyActor === character() && fullDay === Math.floor((now() / 1000 + node.cache.clock) / 86400);
+      node.owner &&
+      limit &&
+      limit.actor === character() &&
+      limit.day === Math.floor((now() / 1000 + node.cache.clock) / 86400);
     if (node.species) {
       const animal = FARM_ANIMALS[node.species];
       const base = {
@@ -111,7 +137,7 @@ export function farmCropKind({
       if (limited)
         return { ...base, rest: t('farm.livestockLimit', 'Daily livestock limit reached. Resets at midnight UTC.') };
       if (!farmKnife(entity)) return { ...base, rest: t('farm.knife', 'Needs a Skinning Knife') };
-      if (!node.cache.beds.size) return { ...base, rest: t('farm.checkingStock', 'Checking livestock') };
+      if (!node.cache.loaded) return { ...base, rest: t('farm.checkingStock', 'Checking livestock') };
       if (pending.has(node.key) || node.due > now() / 1000 + node.cache.clock)
         return { ...base, rest: t('farm.animalGone', 'Animal unavailable') };
       if (
@@ -179,6 +205,7 @@ export function farmCropKind({
               slot: node.slot,
               plant: node.plant,
               revision,
+              ...(node.gardenId && { gardenId: node.gardenId }),
               source,
               index,
               material,
@@ -219,6 +246,7 @@ export function farmCropKind({
     marksLoose: true,
     mark: (node) =>
       node.owner &&
+      node.cache.loaded &&
       (node.species || node.bed?.material) &&
       node.due <= now() / 1000 + node.cache.clock &&
       !pending.has(node.key)
@@ -250,12 +278,14 @@ export function farmCropKind({
             found.push({ ...model, owner: true, cache: state, due, reach: BODY_REACH });
           continue;
         }
-        const bed = farmSpot(state.beds.get(model.slot), model.plant);
+        const plot = state.beds.get(model.slot);
+        const bed = farmSpot(plot, model.plant);
         found.push({
           ...model,
           owner: true,
           cache: state,
           bed,
+          gardenId: plot?.gardenId,
           tier: materialOf(bed?.material)?.tier ?? 1,
           due: state.picks.get(`${model.slot}:${model.plant}`) ?? bed?.ready,
         });
@@ -293,6 +323,7 @@ export function farmCropKind({
                   method: act.tool ? 'sickle' : 'hand',
                   ready: node.due,
                   revision: node.bed.revision,
+                  ...(node.gardenId && { gardenId: node.gardenId }),
                   act: report,
                 };
             const answer =
@@ -307,8 +338,7 @@ export function farmCropKind({
             node.cache.writes++;
             if (answer?.ok) {
               if (answer.data.dailyHarvest?.harvests >= FARM_DAILY_LIMIT) {
-                dailyActor = actor;
-                fullDay = answer.data.dailyHarvest.day;
+                recordLimit(actor, kind, answer.data.dailyHarvest.day);
               }
               node.cache.picks.set(`${node.slot}:${node.plant}`, answer.data.ready);
               book.applyFarmResult(actor, answer.data);

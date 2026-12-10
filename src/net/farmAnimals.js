@@ -54,15 +54,6 @@ export function animalAt(profile, plots, slot, plant) {
 export const farmKnife = (pack) => farmTool(pack, SKINNING_KNIFE.templateIndex);
 export const wearFarmKnife = (pack) => wearFarmTool(pack, SKINNING_KNIFE.templateIndex);
 
-export function animalFoot(radius) {
-  return [
-    [-radius, -radius],
-    [-radius, radius],
-    [radius, radius],
-    [radius, -radius],
-  ];
-}
-
 export function livestockRoom(offset, radius, profile, plots, furniture = []) {
   if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) return false;
   const overlaps = ([x, z], other) =>

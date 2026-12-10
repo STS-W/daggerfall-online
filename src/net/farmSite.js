@@ -1,10 +1,9 @@
 import furnitureBounds from './gardenFurniture.json' with { type: 'json' };
-import { nearGardenRect } from './gardenGround.js';
-import { DECOR_YARD_POS_MAX, decorDrawnScale } from './decorLaw.js';
+import { nearGardenRect, pointsFitLot } from './gardenGround.js';
+import { decorDrawnScale } from './decorLaw.js';
 import {
   farmRects,
   clearOfFieldPlants,
-  inField,
   farmPoseOk,
   gardenRoom,
   GARDEN_CLEARANCE,
@@ -12,12 +11,12 @@ import {
   meetsGardenClearance,
   posedSpots,
   SOIL_RADIUS,
-  gardenFoot,
 } from './farmLaw.js';
-import { FARM_ANIMALS, animalFoot, livestockRoom } from './farmAnimals.js';
+import { FARM_ANIMALS, livestockRoom } from './farmAnimals.js';
 
 export const sameFarmPose = (a, b) =>
   Array.isArray(b?.offset) &&
+  a.gardenId === b.gardenId &&
   a.offset[0] === b.offset[0] &&
   a.offset[1] === b.offset[1] &&
   (b.size === undefined || (a.size ?? 4) === b.size) &&
@@ -29,8 +28,6 @@ export function withoutFarmPiece(plots, slot, index) {
   delete copy[slot];
   return copy;
 }
-export const farmFootprint = (p) =>
-  p.species ? animalFoot(FARM_ANIMALS[p.species].radius * (p.scale ?? 1)) : gardenFoot(p.size, p);
 function furnitureNearSpot(piece, x, z, radius) {
   const dx = x - piece.pos[0],
     dz = z - piece.pos[2],
@@ -66,7 +63,53 @@ export function furnitureClearsFarm(piece, profile, plots) {
     )
   );
 }
-export function farmSiteClear(offset, p, profile, plots, furniture = []) {
+export function squareFoot(radius) {
+  return [
+    [-radius, -radius],
+    [-radius, radius],
+    [radius, radius],
+    [radius, -radius],
+  ];
+}
+
+// Remove the part of the animal's footprint covered by a field or pasture.
+function outsideRect([l, t, r, b], field) {
+  const x0 = Math.max(l, field[0]),
+    z0 = Math.max(t, field[1]);
+  const x1 = Math.min(r, field[2]),
+    z1 = Math.min(b, field[3]);
+  if (x0 >= x1 || z0 >= z1) return [[l, t, r, b]];
+  const parts = [];
+  if (l < x0) parts.push([l, t, x0, b]);
+  if (x1 < r) parts.push([x1, t, r, b]);
+  if (t < z0) parts.push([x0, t, x1, z0]);
+  if (z1 < b) parts.push([x0, z1, x1, b]);
+  return parts;
+}
+function livestockFitsDeed([x, z], radius, parcel, fields) {
+  const foot = [x - radius, z - radius, x + radius, z + radius];
+  const inOriginal = ([l, t, r, b]) =>
+    parcel &&
+    pointsFitLot(
+      [
+        [l, t],
+        [l, b],
+        [r, t],
+        [r, b],
+      ],
+      parcel.bounds,
+      parcel.turn,
+    );
+  if (parcel?.solids?.some(([l, t, r, b]) => l < foot[2] && r > foot[0] && t < foot[3] && b > foot[1])) return false;
+  if (inOriginal(foot)) return true;
+  let uncovered = [foot];
+  for (const field of fields ?? []) {
+    uncovered = uncovered.flatMap((part) => outsideRect(part, field));
+    if (!uncovered.length) return true;
+  }
+  return uncovered.every(inOriginal);
+}
+export function farmSiteClear(offset, p, profile, plots, furniture = [], parcel = null) {
   if (!farmPoseOk(p) || !Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) return false;
   if (p.species) {
     if (!Object.hasOwn(FARM_ANIMALS, p.species)) return false;
@@ -74,11 +117,7 @@ export function farmSiteClear(offset, p, profile, plots, furniture = []) {
     return (
       clearOfFieldPlants(profile, offset[0], offset[1], radius) &&
       livestockRoom(offset, radius, profile, plots, furniture) &&
-      farmFootprint(p).every(([dx, dz]) => {
-        const x = offset[0] + dx,
-          z = offset[1] + dz;
-        return Math.max(Math.abs(x), Math.abs(z)) <= DECOR_YARD_POS_MAX || inField(farmRects(profile), x, z);
-      })
+      livestockFitsDeed(offset, radius, parcel, farmRects(profile))
     );
   }
   return (

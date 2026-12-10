@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { farmCropKind } from '../../src/scenes/farmCropHost.js';
+import { farmCropKind, farmKinds } from '../../src/scenes/farmCropHost.js';
 import { blockCrops, blockLivestock, drawGardenBeds, nearbyCrops } from '../../src/scenes/farmPlots.js';
 import { farmTown, farmPlantCount, farmBeds, farmHasSpot, farmRects, inField } from '../../src/net/farmLaw.js';
 import { createGatherHost } from '../../src/scenes/gatherHost.js';
@@ -130,7 +130,7 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
       if (op.action === 'status')
         return {
           ok: true,
-          data: { now: 100, beds: [{ id: 'bed1', material, ready: 90, revision }], picks: [] },
+          data: { now: 100, beds: [{ id: 'bed1', gardenId: 'new-garden', material, ready: 90, revision }], picks: [] },
         };
       return {
         ok: true,
@@ -188,6 +188,7 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
   assert.deepEqual(picks[0], {
     action: 'pick',
     slot: 'bed1',
+    gardenId: 'new-garden',
     plant: 0,
     method: 'hand',
     revision: 1,
@@ -218,6 +219,10 @@ test('an owned sheep uses the hunting trace, wears the knife once, and leaves th
     awards = [];
   const knife = { group: FORAGING_GROUP, templateIndex: SKINNING_KNIFE.templateIndex, currentCondition: 2 };
   const entity = { items: [knife], stats: { intelligence: 60, agility: 60 } };
+  const map = 158369138,
+    bk = 65536;
+  const beds = farmBeds(farmTown(map, 'beautiful-villages').get(bk));
+  assert.deepEqual(beds, []);
   let seconds = 100,
     mine = true,
     due = 0;
@@ -234,8 +239,8 @@ test('an owned sheep uses the hunting trace, wears the knife once, and leaves th
   const kind = farmCropKind({
     livestock: true,
     book: { storesWorkable: () => 0, applyFarmResult: (_actor, d) => awards.push(d) },
-    nearby: () => [{ map: 1, bk: 6, slot: 'animal-sheep', species: 'sheep', plant: 0, key: 'sheep' }],
-    yard: () => (mine ? { mapId: 1, bk: 6 } : null),
+    nearby: () => [{ map, bk, slot: 'animal-sheep', species: 'sheep', plant: 0, key: 'sheep' }],
+    yard: () => (mine ? { mapId: map, bk } : null),
     home: () => ({ own: mine }),
     character: () => 'farmer',
     version: () => 1,
@@ -252,12 +257,12 @@ test('an owned sheep uses the hunting trace, wears the knife once, and leaves th
           ok: true,
           data: {
             now: seconds,
-            beds: [{ id: 'bed1' }],
+            beds,
             picks: due ? [{ slot: 'animal-sheep', plant: 0, ready_at: due }] : [],
           },
         };
       calls.push(op);
-      due = seconds + 3 * 86400;
+      due = seconds + 2 * 86400;
       return { ok: true, data: { ready: due, material: 'hide:boar', qty: 1 } };
     },
   });
@@ -514,3 +519,48 @@ test(
     assert.equal(deed.price, deed.base + 200);
   },
 );
+
+test('a crop and livestock on the same property share one status read and keep expired harvest timestamps', async () => {
+  let time = 100,
+    calls = [];
+  const entity = {
+    items: [{ group: FORAGING_GROUP, templateIndex: SKINNING_KNIFE.templateIndex, currentCondition: 2 }],
+  };
+  const base = { map: 1, bk: 6, plant: 0 };
+  const [crop, stock] = farmKinds({
+    book: { storesWorkable: () => 0 },
+    home: () => ({ own: true }),
+    yard: () => ({ mapId: 1, bk: 6 }),
+    nearby: () => [
+      { ...base, slot: 'crop8' },
+      { ...base, species: 'sheep', slot: 'animal-sheep' },
+    ],
+    now: () => time * 1000,
+    character: () => 'farmer',
+    version: () => 1,
+    planting: {},
+    request: async (_map, _bk, op) => {
+      calls.push(op);
+      return {
+        ok: true,
+        data: op.stamp
+          ? { now: time, unchanged: true }
+          : {
+              now: time,
+              stamp: 'first',
+              beds: [{ id: 'crop8', ready: 0, material: 'p1:8' }],
+              picks: [{ slot: 'animal-sheep', plant: 0, ready_at: 90 }],
+            },
+      };
+    },
+  });
+  const nodes = () => [crop, stock].map((k) => k.looseNodesOf({ entity })[0]);
+  nodes();
+  await turn();
+  assert.equal(nodes()[1].due, 90);
+  time += 16;
+  nodes();
+  await turn();
+  assert.equal(nodes()[1].due, 90);
+  assert.deepEqual(calls, [{ action: 'status' }, { action: 'status', stamp: 'first' }]);
+});

@@ -35,7 +35,7 @@ function provinceGrid(map, pack) {
   }
   return null;
 }
-export async function gardenParcel(map, key, layout) {
+export async function gardenParcel(map, key, layout, site = null) {
   const pack =
     layout
       ?.split('+')
@@ -66,22 +66,24 @@ export async function gardenParcel(map, key, layout) {
   const [ox, oz] = home,
     bounds = home.slice(2, 6),
     turn = home[6];
+  // Stock can stand in an acquired field beyond the original yard. Read the blocks at its destination.
+  const area = site ?? bounds;
   const solids = [],
     doors = [],
     hard = new Map(),
     reach = SOIL_RADIUS + GARDEN_CLEARANCE;
   const overlaps = ([x0, z0, x1, z1], r) =>
-    x0 - r < bounds[2] && z0 - r < bounds[3] && x1 + r > bounds[0] && z1 + r > bounds[1];
+    x0 - r < area[2] && z0 - r < area[3] && x1 + r > area[0] && z1 + r > area[1];
   const cells = [];
   // Include one neighbouring block on every side for buildings, props and approaches that cross a seam.
   for (
-    let j = Math.max(-bz, Math.floor((oz + bounds[1]) / RMB_SIDE) - 1);
-    j <= Math.min(height - 1 - bz, Math.floor((oz + bounds[3]) / RMB_SIDE) + 1);
+    let j = Math.max(-bz, Math.floor((oz + area[1]) / RMB_SIDE) - 1);
+    j <= Math.min(height - 1 - bz, Math.floor((oz + area[3]) / RMB_SIDE) + 1);
     j++
   )
     for (
-      let i = Math.max(-bx, Math.floor((ox + bounds[0]) / RMB_SIDE) - 1);
-      i <= Math.min(width - 1 - bx, Math.floor((ox + bounds[2]) / RMB_SIDE) + 1);
+      let i = Math.max(-bx, Math.floor((ox + area[0]) / RMB_SIDE) - 1);
+      i <= Math.min(width - 1 - bx, Math.floor((ox + area[2]) / RMB_SIDE) + 1);
       i++
     )
       cells.push({ i, j, block: blockAt(bx + i, bz + j) });

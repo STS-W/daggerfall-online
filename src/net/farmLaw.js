@@ -1,5 +1,6 @@
 // @ts-check
 import { DECOR_SCALE_MIN, DECOR_SCALE_MAX } from './decorLaw.js';
+import { farmLayouts, farmTownIndex } from './farmDirectory.js';
 import survey from './farmProperties.json' with { type: 'json' };
 import { material as materialOf } from './nodeLaw.js';
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
@@ -26,41 +27,16 @@ export const canPlant = (key) => plantable.has(key);
 /** Real days from planting or harvest, based on the planted material's own tier. */
 export const farmGrowDays = (key) => materialOf(key).tier * 2;
 
-// Generated country locations inherit the exterior of a named Bay template.
-let provincialTemplates;
-const indexes = new Map();
-function townIndex(key, groups) {
-  if (!indexes.has(key)) {
-    const index = new Map();
-    for (const [properties, towns] of groups) {
-      const homes = new Map(properties.map(([bk, id]) => [bk, survey.profiles[id]]));
-      for (const town of towns) index.set(town, homes);
-    }
-    indexes.set(key, index);
-  }
-  return indexes.get(key);
-}
+const profileTowns = new WeakMap();
 export function farmTown(map, layout = null) {
-  if (layout != null && typeof layout !== 'string') return null;
-  const name =
-    layout
-      ?.split('+')
-      .map((v) => v.split('@')[0])
-      .sort()
-      .join('+') || 'classic';
-  if (!Object.hasOwn(survey.layouts, name)) return null;
-  const groups = survey.layouts[name];
-  const index = townIndex(name, typeof groups === 'string' ? survey.layouts[groups] : groups);
-  if (index.has(map)) return index.get(map);
-  if (!provincialTemplates) {
-    provincialTemplates = new Map();
-    for (const [template, towns] of Object.entries(survey.provinces))
-      for (const town of towns) provincialTemplates.set(town, Number(template));
+  const ids = farmTownIndex(map, layout);
+  if (!ids) return null;
+  if (!profileTowns.has(ids)) {
+    const town = new Map();
+    for (const [key, id] of ids) town.set(key, survey.profiles[id]);
+    profileTowns.set(ids, town);
   }
-  const template = provincialTemplates.get(map);
-  return template === undefined
-    ? null
-    : (townIndex('province:' + name, survey.provincialLayouts[name]).get(template) ?? null);
+  return profileTowns.get(ids);
 }
 export const farmProperty = (map, key, layout = null) => farmTown(map, layout)?.get(key) ?? null;
 
@@ -114,6 +90,7 @@ export function publicPlants(plots) {
     if (bed.offset || Object.keys(spots).length) {
       result[id] = {
         ...(bed.planted ? { material: bed.material } : {}),
+        ...(bed.gardenId ? { gardenId: bed.gardenId } : {}),
         ...(bed.offset ? { offset: bed.offset, ...(bed.size ? { size: bed.size } : {}), ...farmPose(bed) } : {}),
         ...(Object.keys(spots).length ? { spots } : {}),
       };
@@ -175,7 +152,7 @@ export function farmFieldsForRead(map, key, stored = null) {
     const [x, , z] = stored.pos;
     if (Math.max(Math.abs(x), Math.abs(z)) <= 1024) return [[x, z, x, z]];
   }
-  return Object.keys(survey.layouts).flatMap((layout) => farmRects(farmProperty(map, key, layout)) ?? []);
+  return farmLayouts.flatMap((layout) => farmRects(farmProperty(map, key, layout)) ?? []);
 }
 
 const halfSpacing = 0.6;
@@ -219,24 +196,6 @@ export function posedSpots(size, { yaw = 0, scale = 1 } = {}) {
     s = Math.sin(a);
   return gardenSpots(size).map(([x, z]) => [scale * (x * c + z * s), scale * (z * c - x * s)]);
 }
-export function gardenFoot(size, pose = {}) {
-  const spots = posedSpots(size, pose);
-  const radius = SOIL_RADIUS * (pose.scale ?? 1);
-  if (!spots.length) return [];
-  const xs = spots.map((p) => p[0]),
-    zs = spots.map((p) => p[1]);
-  const l = Math.min(...xs) - radius,
-    r = Math.max(...xs) + radius,
-    t = Math.min(...zs) - radius,
-    b = Math.max(...zs) + radius;
-  return [
-    [l, t],
-    [r, t],
-    [r, b],
-    [l, b],
-  ];
-}
-
 export function gardenRoom(offset, beds, size = 4, pose = {}) {
   if (!gardenSpots(size).length || !Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite))
     return false;

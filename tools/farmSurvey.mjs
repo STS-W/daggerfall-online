@@ -139,5 +139,10 @@ for (const name of Object.keys(layouts)) {
 }
 writeFileSync(
   'src/net/farmProperties.json',
-  JSON.stringify({ profiles, cropPatterns, layouts, ...packFarmShapes(shapes), provinces, provincialLayouts }) + '\n',
+  JSON.stringify({ profiles, cropPatterns, ...packFarmShapes(shapes) }) + '\n',
+);
+writeFileSync(
+  'src/net/farmDirectory.json',
+  JSON.stringify({ prices: profiles.map(({ base, price }) => [base, price]), layouts, provinces, provincialLayouts }) +
+    '\n',
 );

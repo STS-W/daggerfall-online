@@ -10,10 +10,12 @@ import { animalAt } from '../../src/net/farmAnimals.js';
 import { blockCrops, blockLivestock, cropPicture, drawGardenBeds } from '../../src/scenes/farmPlots.js';
 import { lotOfFrame, yardWhyNot } from '../../src/scenes/homeYards.js';
 import { decorYardPlaceOf } from '../../src/net/decorLaw.js';
+import directory from '../../src/net/farmDirectory.json' with { type: 'json' };
 import survey from '../../src/net/farmProperties.json' with { type: 'json' };
 
 test('every surveyed farmhouse price includes 500 gold per soil spot and 200 per livestock spawn up to 500,000 gold total', () => {
-  for (const farm of survey.profiles) {
+  for (const [id, farm] of survey.profiles.entries()) {
+    assert.deepEqual(directory.prices[id], [farm.base, farm.price]);
     const spots = farm.sizes.reduce((total, count) => total + count, 0);
     const animals = Object.values(farm.animals).reduce((total, points) => total + points.length, 0);
     assert.equal(farm.price, Math.min(500_000, farm.base + 500 * spots + 200 * animals), farm.block);
@@ -25,7 +27,7 @@ test('classic farmhouse, provincial template and ordinary house resolve to the c
     key = 6,
     farm = farmProperty(map, key);
   assert.equal(farm.block, 'FARMAA00.RMB');
-  assert.equal(farmProperty(survey.provinces[map][0], key), farm);
+  assert.equal(farmProperty(directory.provinces[map][0], key), farm);
   assert.equal(farm.price, 118_900); // 83,900 base, 68 spots, five cattle.
   assert.equal(homeListedPrice(map, key, 100), farm.price);
   assert.equal(homeGroundPrice(map, key, farm.price, 1, 1), farm.base);
@@ -439,7 +441,7 @@ test('each fixed-size garden mound must clear the deed boundary, door approach, 
   assert.ok(gardenParcelClear(classic, [-14, -8], { size: 4 }));
   assert.equal(gardenParcelClear(classic, [-15, -13.5], { size: 1 }), false);
   assert.equal(gardenParcelClear(classic, [-15, -7], { size: 1 }), false);
-  const provincial = await gardenParcel(survey.provinces[20320547][0], 6);
+  const provincial = await gardenParcel(directory.provinces[20320547][0], 6);
   assert.ok(gardenParcelClear(provincial, [-14, -8], { size: 4 }));
   const village = await gardenParcel(39204823, 65792, 'beautiful-villages@1.4.2');
   assert.ok(gardenParcelClear(village, [-15, -6], { size: 4 }));
@@ -448,4 +450,56 @@ test('each fixed-size garden mound must clear the deed boundary, door approach, 
   assert.equal(gardenParcelClear(village, [-12.06, -6.3], { size: 1 }), false);
   assert.equal(gardenParcelClear(village, [-11.3, -6.3], { size: 1 }), false);
   assert.equal(gardenParcelClear(village, [-146, -135], { size: 1 }), false);
+});
+
+test('muting a farm restores its built-in crops and livestock even during regrowth', async (t) => {
+  const { setHomeMuted } = await import('../../src/systems/online/homeMute.js');
+  const map = 158369138;
+  const row = { buildingKey: 6, owner: 'Farmer', farmRest: { 'crop8:0': 200, 'animal-sheep:1': 100 } };
+  const homes = new Map([[6, row]]);
+  const { tagFarmCenter, registerFarmBatch, refreshFarmSprites } = await import('../../src/scenes/farmVisibility.js');
+  const nodes = [
+    { map, bk: 6, slot: 'crop8', plant: 0 },
+    { map, bk: 6, slot: 'animal-sheep', plant: 1 },
+  ];
+  const centers = [
+      [1, 0, 1],
+      [3, 0, 1],
+    ],
+    batch = {};
+  centers.forEach((c, i) => tagFarmCenter(c, nodes[i]));
+  registerFarmBatch(batch, centers);
+  const draw = (version) => {
+    let shown;
+    refreshFarmSprites([batch], homes, 10, version, {
+      moveBillboardBatch: (_, positions) => {
+        shown = positions.map((p) => p[1] === 0);
+      },
+    });
+    return shown;
+  };
+  assert.deepEqual(draw(1), [false, false]);
+  setHomeMuted(map, row, true);
+  t.after(() => setHomeMuted(map, row, false));
+  assert.deepEqual(draw(2), [true, true]);
+  assert.equal(farmDue(homes, nodes[1]), 0);
+  setHomeMuted(map, row, false);
+  assert.deepEqual(draw(3), [false, false]);
+  assert.equal(farmDue(homes, nodes[1]), 100);
+});
+
+test('the entire livestock footprint must fit on the deed, including a seam between yard and pasture', async () => {
+  const { farmSiteClear } = await import('../../src/net/farmSite.js');
+  const stock = { species: 'chicken' };
+  const profile = { shape: farmProperty(158369138, 65536, 'beautiful-villages').shape };
+  const [left, top, , bottom] = farmRects(profile).reduce((edge, r) => (r[0] < edge[0] ? r : edge));
+  const z = (top + bottom) / 2;
+  const site = [left - 0.1, z];
+  const lot = (right) => ({ bounds: [left - 1, z - 1, right, z + 1] });
+  assert.equal(farmSiteClear(site, stock, profile, {}, [], lot(left)), true);
+  // Each corner still fits on a side of the gap.
+  assert.equal(farmSiteClear(site, stock, profile, {}, [], lot(left - 0.05)), false);
+  const rotated = { bounds: [-1, -3, 1, 3], turn: Math.PI / 2 };
+  assert.equal(farmSiteClear([2, 0], stock, null, {}, [], rotated), true);
+  assert.equal(farmSiteClear([0, 2], stock, null, {}, [], rotated), false);
 });

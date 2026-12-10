@@ -21,7 +21,7 @@ import {
 import { farmSiteClear, withoutFarmPiece, sameFarmPose } from '../../src/net/farmSite.js';
 import { payFromSave } from '../../src/net/realm/realmGoldLaw.js';
 import { gardenParcel, gardenParcelClear } from '../../src/net/gardenParcels.js';
-import { tendLivestock } from './homeLivestock.js';
+import { tendLivestock, livestockParcel } from './homeLivestock.js';
 import { LOOSE_ORIGIN } from '../../src/net/bagLaw.js';
 import { STORES_MAX, tierOpen, herbXpTier, harvestXp, PROF_XP_MAX } from '../../src/net/professionLaw.js';
 import { material as materialOf } from '../../src/net/nodeLaw.js';
@@ -44,6 +44,8 @@ import {
 const owner = `map_id = ?1 AND building_key = ?2 AND player = ?3 AND guild_id IS NULL AND deed = 0
   AND EXISTS (SELECT 1 FROM realm_characters WHERE player = ?3 AND id = ?4 AND dead_at IS NULL AND lease IS NOT NULL)`;
 const yardVersion = 'COALESCE((SELECT ver FROM home_yard_cell_ver WHERE map_id=?1 AND cell=(?2 >> 8)),0)';
+// A newly purchased property's initial crop deadlines are determined by its purchase time.
+const statusStamp = "COALESCE(farm_write, 'purchase:' || bought_at)";
 const farmReadyAt = (startS, material) => startS + farmGrowDays(material) * 86_400;
 
 export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
@@ -59,13 +61,19 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   if (writesRecord && !side?.at) return { error: 'realm-needed' };
   const ids = [mapId, buildingKey, player.id, character];
   const placing = ['place-garden', 'move-farm', 'buy-animal'].includes(action);
+  const cachedStatus = action === 'status' && typeof body.stamp === 'string';
+  const plotsColumn = cachedStatus
+    ? `CASE WHEN ${statusStamp}=?5 THEN NULL ELSE farm_plots END AS farm_plots`
+    : 'farm_plots';
   const read = db
     .prepare(
-      `SELECT layout, region, bought_at, farm_plots${placing ? ', ' + yardVersion + ' AS yard_ver' : ''} FROM homes WHERE ${owner}`,
+      `SELECT layout, region, bought_at, ${statusStamp} AS stamp, ${plotsColumn}${placing ? ', ' + yardVersion + ' AS yard_ver' : ''} FROM homes WHERE ${owner}`,
     )
-    .bind(...ids);
+    .bind(...ids, ...(cachedStatus ? [body.stamp] : []));
   const home = await read.first();
   if (!home) return { error: 'no-home' };
+  if (cachedStatus && home.farm_plots === null)
+    return { ok: true, unchanged: true, now: nowS, daily: await farmDailyStatus(ctx, player.id) };
   const profile = farmProperty(mapId, buildingKey, home.layout);
   const plots = JSON.parse(home.farm_plots);
   const beds = farmBeds(profile, plots);
@@ -85,6 +93,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     return {
       ok: true,
       now: nowS,
+      stamp: home.stamp,
       beds: beds.map((b) => ({ id: b.id, ...stateOf(b) })),
       picks: picked.results,
       daily: await farmDailyStatus(ctx, player.id),
@@ -99,7 +108,9 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     try {
       await db.batch([
         db
-          .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
+          .prepare(
+            `UPDATE homes SET farm_plots=?5, farm_write=lower(hex(randomblob(16))) WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`,
+          )
           .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots),
         mustChange(db),
         db
@@ -140,6 +151,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
           model: p.model,
           flat: [p.flat_archive, p.flat_record],
         })),
+        stock ? await livestockParcel(mapId, buildingKey, home.layout, body.offset, piece) : null,
       )
     )
       return { error: stock ? 'bad-stock-site' : 'bad-garden-site' };
@@ -148,13 +160,16 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     delete next.yaw;
     Object.assign(next, farmPose(piece));
     if (!stock) {
+      if (!moving) next.gardenId = crypto.randomUUID();
       delete next.size;
       if (size !== 4) next.size = size;
     }
     if (stock) plots.stock[body.plant] = next;
     else plots[id] = next;
     const update = db
-      .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 AND ${yardVersion}=?8`)
+      .prepare(
+        `UPDATE homes SET farm_plots=?5, farm_write=lower(hex(randomblob(16))) WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 AND ${yardVersion}=?8`,
+      )
       .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots, home.yard_ver);
     const cost = stock ? 0 : gardenBuildCost(size, moving ? (old.size ?? 4) : 0);
     if (cost) {
@@ -184,6 +199,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   if (!bed || !['plant', 'pick'].includes(action)) return { error: 'bad-bed' };
   const plant = body.plant;
   if (!farmHasSpot(profile, slot, plant, plots)) return { error: 'bad-crop' };
+  if (isGardenSlot(slot) && plots[slot].gardenId !== body.gardenId) return { error: 'farm-changed' };
   const old = farmSpot(stateOf(bed), plant);
   if (revision !== old.revision) return { error: 'farm-changed' };
   const stamp = crypto.randomUUID();
@@ -333,7 +349,9 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     await db.batch([
       ...prep.steps,
       db
-        .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
+        .prepare(
+          `UPDATE homes SET farm_plots=?5, farm_write=lower(hex(randomblob(16))) WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`,
+        )
         .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots),
       mustChange(db),
       db

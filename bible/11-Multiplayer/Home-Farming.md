@@ -62,7 +62,7 @@ The settlement gathering rules check whether the player's feet are on their pers
 
 ## Build and release plan
 
-1. Regenerate the property catalog after changing classic or pack layouts. From the repository root, run `ARENA2_PATH=/path/to/arena2 node tools/farmSurvey.mjs`. The generator reads MAPS.BSA, BLOCKS.BSA, ARCH3D.BSA and the two vendored town packs. The output contains property metadata.
+1. Set `ARENA2_PATH` to the classic game data directory. After a classic or town-pack layout change, run `node tools/farmSurvey.mjs` to regenerate ownership, harvestables, and the price directory, then `node tools/gardenSurvey.mjs` to regenerate placement parcels. When furniture models or flat dimensions change, also run `node tools/gardenFurnitureSurvey.mjs`. Commit the updated catalogs together with the layout or asset change.
 2. Apply account database migrations `0237_home_farms.sql`, `0238_crop_picking.sql`, `0239_livestock_respawn.sql`, `0240_daily_farm_harvests.sql` and `0241_existing_farm_decor.sql` in a staging environment before starting the matching account service and browser client. Existing beds keep their default crop. Saved planting and harvest deadlines apply until the next harvest or replacement. Each new planting overrides one spot. Existing furniture on an older, larger deed remains available to move or remove.
 3. Exercise a compact garden, a multi-block farm, and a lakeside yard with two accounts. Verify harvest timing, simultaneous harvests, public crop art after reloading, a full store, selling the home, and a cast from each side of the property boundary. Check both classic and enhanced layouts.
 4. Review the yield and price premium against the staging economy before promoting the matching service and client.

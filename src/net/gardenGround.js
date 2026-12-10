@@ -35,7 +35,7 @@ export function nearGardenDoor(x, z, [cx, cz, nx, nz, halfWidth]) {
     SOIL_RADIUS + GARDEN_ACCESS_CLEARANCE,
   );
 }
-export function gardenFitsLot(spots, bounds, turn = 0) {
+export function pointsFitLot(spots, bounds, turn = 0, radius = 0) {
   const c = Math.cos(turn),
     s = Math.sin(turn);
   return (
@@ -43,15 +43,12 @@ export function gardenFitsLot(spots, bounds, turn = 0) {
     spots.every(([x, z]) => {
       const u = x * c + z * s,
         v = z * c - x * s;
-      return (
-        u - SOIL_RADIUS >= bounds[0] &&
-        v - SOIL_RADIUS >= bounds[1] &&
-        u + SOIL_RADIUS <= bounds[2] &&
-        v + SOIL_RADIUS <= bounds[3]
-      );
+      return u - radius >= bounds[0] && v - radius >= bounds[1] && u + radius <= bounds[2] && v + radius <= bounds[3];
     })
   );
 }
+
+export const gardenFitsLot = (spots, bounds, turn = 0) => pointsFitLot(spots, bounds, turn, SOIL_RADIUS);
 
 // Test all grid cells covered by a mound, including the neighbouring tile when its edge crosses a kerb.
 export function gardenOnGrid(x, z, side, blocked) {

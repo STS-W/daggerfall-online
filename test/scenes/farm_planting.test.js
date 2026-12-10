@@ -160,6 +160,7 @@ test('the soil interaction opens its own spot and rechecks the carried item, pla
             beds: [
               {
                 id: 'bed1',
+                gardenId: 'new-garden',
                 material: null,
                 ready: 0,
                 revision: 0,
@@ -215,6 +216,7 @@ test('the soil interaction opens its own spot and rechecks the carried item, pla
   assert.deepEqual(ops.at(-1), {
     action: 'plant',
     slot: 'bed1',
+    gardenId: 'new-garden',
     plant: 1,
     revision: 2,
     source: 'items',
