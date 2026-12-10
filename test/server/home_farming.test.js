@@ -326,6 +326,7 @@ test('a tier 3 replacement regrows in six days and yields two units when the pic
   assert.deepEqual(attempts.map((r) => r.status).sort(), [200, 409]);
   const second = attempts.find((r) => r.status === 200).body;
   assert.deepEqual([second.qty, second.store.loose, second.ready], [2, STORES_MAX, now + 6 * DAY_S]);
+  assert.equal(second.dailyHarvest.harvests, 1);
   assert.equal(second.xp, harvest.xp);
   assert.equal(second.track.xp, harvest.track.xp + harvest.xp);
 });
@@ -437,6 +438,7 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
   assert.equal(recordOf(env, character).items[0].currentCondition, 2);
   capMeat.run(1, character);
   const chicken = (await act({ ...skin, slot: 'stock' })).body;
+  assert.equal(chicken.dailyHarvest.harvests, 2);
   assert.deepEqual(chicken.goods, [
     { material: 'food:meat', qty: 2 },
     { material: 'food:egg', qty: 1 },
@@ -511,4 +513,126 @@ test('a garden persists its chosen size and only its actual mounds accept a plan
   const after = (await act({ action: 'status' })).body.beds[0];
   assert.deepEqual(after.spots, status.beds[0].spots);
   assert.deepEqual([after.size, after.scale, after.yaw, after.offset], [1, 1.5, 90, [9, 16]]);
+});
+
+test('account-wide crop and livestock limits race safely and reopen separately at midnight UTC', async (t) => {
+  let now = T0;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const { call, registered, seatHome, env } = await standService({ PROFESSIONS_OPEN: 'on' });
+  const owner = await registered('Farmer');
+  const mapId = 20320547,
+    buildingKey = 6;
+  const { character } = await seatHome(owner, {
+    mapId,
+    buildingKey,
+    region: 17,
+    price: farmProperty(mapId, buildingKey).price,
+  });
+  const { seatRealm } = await import('../realmSeat.mjs');
+  const otherMap = 334989983;
+  const bought = await call(
+    '/v1/homes/claim',
+    {
+      mapId: otherMap,
+      buildingKey,
+      character,
+      realm: realmAt(env, character),
+      layout: null,
+      region: 17,
+      price: farmProperty(otherMap, buildingKey).price,
+    },
+    owner.secret,
+  );
+  assert.equal(bought.status, 200);
+
+  const act = (who, body) => call('/v1/homes/farm', { mapId, buildingKey, character: who, ...body }, owner.secret);
+  const soil = (await act(character, { action: 'status' })).body.beds.find((b) => b.id === 'crop3');
+  now = (Math.floor(soil.ready / DAY_S) + 1) * DAY_S - 1;
+  const day = Math.floor(now / DAY_S);
+  const insert = env.DB._raw.prepare('INSERT INTO farm_daily_harvests VALUES (?,?,?,499)');
+  for (const kind of ['crop', 'livestock']) insert.run(owner.id, kind, day);
+  const pick = (who, plant) =>
+    act(who, { action: 'pick', slot: 'crop3', plant, method: 'hand', ready: soil.ready, revision: 0 });
+  const res = await Promise.all([pick(character, 0), pick(character, 1)]);
+  assert.deepEqual(res.map((r) => r.body.error ?? 'picked').sort(), ['farm-crop-limit', 'picked']);
+  const denied = res[0].body.error ? 0 : 1;
+  assert.equal((await pick(character, denied)).body.error, 'farm-crop-limit');
+  const alt = await seatRealm(env, owner.secret, 'Farmhand');
+  assert.equal((await pick(alt.id, denied)).body.error, 'farm-crop-limit');
+  const otherPick = {
+    mapId: otherMap,
+    action: 'pick',
+    slot: 'crop3',
+    plant: 0,
+    method: 'hand',
+    ready: soil.ready,
+    revision: 0,
+  };
+  assert.equal((await act(alt.id, otherPick)).body.error, 'farm-crop-limit');
+  await realmJoinAt(env, owner.secret, character);
+  const knife = { group: 'UselessItems2', templateIndex: 603, currentCondition: 3 };
+  layRecord(env, character, { ...recordOf(env, character), items: [knife] });
+  const skin = (plant) =>
+    act(character, { action: 'skin', slot: 'animal-cattle', plant, ready: 0, realm: realmAt(env, character) });
+  assert.equal((await skin(0)).body.dailyHarvest.harvests, 500);
+  assert.equal((await skin(1)).body.error, 'farm-livestock-limit');
+  assert.equal(
+    (
+      await act(character, {
+        mapId: otherMap,
+        action: 'skin',
+        slot: 'animal-cattle',
+        plant: 0,
+        ready: 0,
+        realm: realmAt(env, character),
+      })
+    ).body.error,
+    'farm-livestock-limit',
+  );
+  assert.equal(recordOf(env, character).items[0].currentCondition, 2);
+  assert.deepEqual((await act(character, { action: 'status' })).body.daily, { day, crop: 500, livestock: 500 });
+  await realmJoinAt(env, owner.secret, alt.id);
+  now++;
+  assert.deepEqual((await act(alt.id, { action: 'status' })).body.daily, { day: day + 1, crop: 0, livestock: 0 });
+  assert.equal((await act(alt.id, otherPick)).body.dailyHarvest.harvests, 1);
+  assert.equal((await pick(alt.id, denied)).body.dailyHarvest.harvests, 2);
+  await realmJoinAt(env, owner.secret, character);
+  assert.equal((await skin(1)).body.dailyHarvest.harvests, 1);
+});
+
+test('ordinary furniture previews, saves, moves and reloads beyond 256 metres inside a surveyed field', async () => {
+  const { createDecorPlacer } = await import('../../src/systems/decor/decorPlacer.js');
+  const { farmRects } = await import('../../src/net/farmLaw.js');
+  const { call, registered, seatHome, env } = await standService();
+  const owner = await registered('Decorator');
+  const mapId = 1002636826,
+    buildingKey = 197894,
+    layout = 'beautiful-cities@1+beautiful-villages@1';
+  const property = farmProperty(mapId, buildingKey, layout);
+  const { character, status } = await seatHome(owner, { mapId, buildingKey, layout, region: 0, price: property.price });
+  assert.equal(status, 200);
+  const at = (route, body) =>
+    call(
+      '/v1/homes/decor' + route,
+      { mapId, buildingKey, character, realm: realmAt(env, character), yard: true, ...body },
+      owner.secret,
+    );
+  const fields = farmRects(property);
+  const make = (x) =>
+    createDecorPlacer({ model: 41000 }, { radius: 1, fields }).pieceAt([x, 0, -3], [0, 0, 0], 'table');
+  const first = make(299),
+    next = make(300);
+  assert.ok(first && next);
+  assert.equal(make(400), null);
+  assert.equal((await at('/place', { piece: first })).status, 200);
+  assert.deepEqual((await at('', {})).body.pieces[0].pos, first.pos);
+  assert.equal((await at('/move', { id: first.id, place: next })).status, 200);
+  const list = (await at('', {})).body;
+  assert.deepEqual(list.pieces[0].pos, next.pos);
+  assert.equal(
+    (await at('/batch', { rev: list.rev, txn: 'farm-field-table-0001', put: [first], drop: [] })).status,
+    200,
+  );
+  assert.deepEqual((await at('', {})).body.pieces[0].pos, first.pos);
+  assert.equal((await at('/move', { id: first.id, place: { ...first, pos: [400, 0, -3] } })).body.error, 'bad-decor');
 });

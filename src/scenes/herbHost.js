@@ -41,18 +41,17 @@ import { createHerbAct } from '../systems/herbAct.js';
 import { FT } from '../systems/foraging/foragingLaw.js';
 import { foragingActRefusal, foragingToolIn, actChecksRefusal } from '../systems/foraging/foragingInstall.js';
 import { materialLabel } from '../systems/professions/profItems.js';
+import { herbPicture, PATCH_SCALE } from '../world/herbPicture.js';
 import { templateByIndex } from '../systems/item/itemTemplates.js';
 import { liveStat } from '../systems/statMods.js';
 import { getPref } from '../systems/uiPrefs.js';
 import { WORLD_MAP_TILE_DIM } from '../world/terrain/terrainTiles.js';
 import { noteAct } from '../systems/questlines/qlActs.js'; // QL11: the features' acts, heard by the running quests
 
-/** The item flats' archive - every plant's world picture is in it (its template's worldTextureRecord). */
-export const HERB_FLAT_ARCHIVE = 254;
-/** A patch is this many of its herb's flats, spread this far (m) about its point, at this times the item's own size. */
+export { HERB_FLAT_ARCHIVE, PATCH_SCALE } from '../world/herbPicture.js';
+/** A wild patch spreads this many copies of the same herb around its centre. */
 export const PATCH_FLATS = 5;
 export const PATCH_SPREAD = 0.7;
-export const PATCH_SCALE = 1.6;
 /** NODE-MARKS: a patch's glow about its point - its flats' ring and their height (m). */
 export const PATCH_MARK = Object.freeze({ w: 2.2, h: 1.3 });
 
@@ -236,10 +235,10 @@ export function herbKind({ book }) {
       });
     },
     flatsOf(p) {
-      const record = templateByIndex(p.herb)?.worldTextureRecord;
-      return Number.isInteger(record)
-        ? [{ archive: HERB_FLAT_ARCHIVE, record, scale: PATCH_SCALE, centers: patchFlats(p) }]
-        : [];
+      const picture = herbPicture(p.herb);
+      if (!picture) return [];
+      const [archive, record] = picture;
+      return [{ archive, record, scale: PATCH_SCALE, centers: patchFlats(p) }];
     },
     gone,
     mark: (p) => (gone(p) ? null : PATCH_MARK), // NODE-MARKS: on the compass and lit while either harvest stands

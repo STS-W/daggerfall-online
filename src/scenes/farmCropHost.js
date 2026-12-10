@@ -3,7 +3,7 @@ import { t } from '../systems/textManager.js';
 import { farmKnife, wearFarmKnife, FARM_ANIMALS, livestockYield } from '../net/farmAnimals.js';
 import { BODY_MARK, BODY_REACH, KNIFE_HAND, startSkinningTrace } from './huntHost.js';
 import { SKINNING_KNIFE } from '../net/professionLaw.js';
-import { farmSpot, farmYield } from '../net/farmLaw.js';
+import { farmSpot, farmYield, FARM_DAILY_LIMIT } from '../net/farmLaw.js';
 import { plantingMaterial, takePlantingItem } from '../net/farmItems.js';
 import { FT } from '../systems/foraging/foragingLaw.js';
 import { foragingToolIn } from '../systems/foraging/foragingInstall.js';
@@ -28,6 +28,8 @@ export function farmCropKind({
 }) {
   const herbs = herbKind({ book });
   const states = new Map();
+  const kind = livestock ? 'livestock' : 'crop';
+  let dailyActor, fullDay;
   let lastTown, lastActor, lastVersion;
   const pending = new Set();
   function ownerState(node) {
@@ -64,6 +66,10 @@ export function farmCropKind({
             state.beds.clear();
             return;
           }
+          if (answer.data.daily?.[kind] >= FARM_DAILY_LIMIT) {
+            dailyActor = actor;
+            fullDay = answer.data.daily.day;
+          }
           state.clock = answer.data.now - now() / 1000;
           state.beds = new Map(answer.data.beds.map((b) => [b.id, b]));
           state.picks = new Map(
@@ -91,6 +97,8 @@ export function farmCropKind({
         ? materialLabel(node.bed.material)
         : t('farm.soil', 'Planting soil');
   function plan(node, { entity, rank, specs, tool }) {
+    const limited =
+      node.owner && dailyActor === character() && fullDay === Math.floor((now() / 1000 + node.cache.clock) / 86400);
     if (node.species) {
       const animal = FARM_ANIMALS[node.species];
       const base = {
@@ -101,6 +109,8 @@ export function farmCropKind({
         ready: false,
       };
       if (!node.owner) return { ...base, rest: t('farm.ownYard', 'Stand in your own yard') };
+      if (limited)
+        return { ...base, rest: t('farm.livestockLimit', 'Daily livestock limit reached. Resets at midnight UTC.') };
       if (!farmKnife(entity)) return { ...base, rest: t('farm.knife', 'Needs a Skinning Knife') };
       if (!node.cache.beds.size) return { ...base, rest: t('farm.checkingStock', 'Checking livestock') };
       if (pending.has(node.key) || node.due > now() / 1000 + node.cache.clock)
@@ -125,6 +135,7 @@ export function farmCropKind({
     if (!node.bed) return { ...base, rest: t('farm.checkingCrop', 'Checking the crop') };
     if (!node.bed.material)
       return { ...base, verb: t('farm.empty', 'Empty soil'), rest: t('farm.ready', 'Ready for planting') };
+    if (limited) return { ...base, rest: t('farm.cropLimit', 'Daily crop limit reached. Resets at midnight UTC.') };
     if (pending.has(node.key)) return { ...base, rest: t('farm.gathering', 'Being gathered') };
     const left = node.due - (now() / 1000 + node.cache.clock);
     if (left > 0)
@@ -299,6 +310,10 @@ export function farmCropKind({
             if (character() !== actor) return { elsewhere: true };
             node.cache.writes++;
             if (answer?.ok) {
+              if (answer.data.dailyHarvest?.harvests >= FARM_DAILY_LIMIT) {
+                dailyActor = actor;
+                fullDay = answer.data.dailyHarvest.day;
+              }
               node.cache.picks.set(`${node.slot}:${node.plant}`, answer.data.ready);
               book.applyFarmResult(actor, answer.data);
             } else node.cache.at = -Infinity;

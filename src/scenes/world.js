@@ -1100,7 +1100,7 @@ import { homeLookRemap } from '../world/homeLook.js';   // HOME-LOOK: a painted 
 import { createStandingHorses } from '../world/standingHorses.js';   // STAND-HORSE: the town's and the Stable's horses as the 3D horse
 import { isStandFlat, standFlatId, standFlatRecord } from '../world/standFlats.js';   // STAND-FLAT: a town horse and a person's flat no StaticNPC holds, a batch each
 import { DECOR_DRAW, decorCullVerdict, offerDecorFigures } from './decor/decorRoom.js';   // PERF-YARD: a placed piece's verdict, from the host's view test; MWNPC18: a yard's figures in their bodies
-import { refreshFarmSprites } from './farmVisibility.js';
+import { refreshFarmPixel, releaseFarmSoil } from './farmSoil.js';
 import { plantSignature } from './farmPlots.js';
 import { createHomeYards, yardLampRows } from './homeYards.js';   // HOME-YARD: the town's yards, and the owner's decorator outside; YARD-LIGHT: a yard's lamps as the night's scene lights
 import { modelFootRects } from './homeYards.js';   // FB1009 HOME-FOOT: a building's ground, its models' faces seen from above
@@ -5678,6 +5678,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
     // pools - read after the publish) is taken at the teardown, as ever
     if (!collectLoose && !carried && (p.wodSpawners || p.privateersHold)) carryWodSite(p, key, { hold: p.privateersHold?.state ?? null });   // WOD3/WOD4
     if (carryOnly) return;
+    releaseFarmSoil(p, renderer);
     if (p.water) { renderer.destroyWaterSurface(p.water); p.water = null; }   // WATER-AUDIT: before the buffers it rides go
     renderer.destroyMesh(p.terrain);
     if (p.staticBatch) { renderer.destroyMesh(p.staticBatch); p.staticBatch = null; }   // PERF4
@@ -5880,7 +5881,7 @@ export async function bootWorld(canvas, renderer, params, status) { handHeroGend
       farmVisibilityTick = second; farmVisibilityVersion = v;
       for (const p of built.values()) if (p.homeTown && p.cropTargets?.size) {
         if (second%30 === 0) onlineHomes.ensure(p.homeTown);
-        refreshFarmSprites(p.batches, onlineHomes.homesIn(p.homeTown), second, v, renderer);
+        refreshFarmPixel(p, onlineHomes.homesIn(p.homeTown), second, v, renderer);
       }
     }
     if (v === _homeLookV) return;

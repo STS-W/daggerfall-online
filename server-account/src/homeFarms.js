@@ -1,3 +1,5 @@
+import { utcDay } from '../../src/net/marksLaw.js';
+import { farmDailyRoom, farmDailyStatus, countFarmHarvest } from './farmDaily.js';
 import {
   farmProperty,
   farmPose,
@@ -9,6 +11,7 @@ import {
   canPlant,
   farmGrowDays,
   farmYield,
+  FARM_DAILY_LIMIT,
   farmHasSpot,
 } from '../../src/net/farmLaw.js';
 import { farmSiteClear, withoutFarmPiece, sameFarmPose } from '../../src/net/farmSite.js';
@@ -65,7 +68,13 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       .prepare('SELECT slot,plant,ready_at FROM home_crop_picks WHERE map_id=? AND building_key=?')
       .bind(mapId, buildingKey)
       .all();
-    return { ok: true, now: nowS, beds: beds.map((b) => ({ id: b.id, ...stateOf(b) })), picks: picked.results };
+    return {
+      ok: true,
+      now: nowS,
+      beds: beds.map((b) => ({ id: b.id, ...stateOf(b) })),
+      picks: picked.results,
+      daily: await farmDailyStatus(ctx, player.id),
+    };
   }
   if (action === 'skin' || action === 'buy-animal')
     return tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner });
@@ -145,6 +154,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         `UPDATE homes SET farm_write=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7
       AND COALESCE((SELECT ready_at FROM home_crop_picks WHERE map_id=?1 AND building_key=?2 AND slot=?8 AND plant=?9),?10)=?11
       AND COALESCE((SELECT SUM(qty) FROM prof_stores WHERE player=?3 AND char_id=?4 AND material=?12),0) <= ?14
+      AND ${farmDailyRoom('crop', '?15')}
       AND COALESCE((SELECT xp*10+farm_xp_tenths FROM prof_tracks WHERE player=?3 AND char_id=?4 AND profession='herbalism'),0)=?13`,
       )
       .bind(
@@ -159,11 +169,13 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         old.material,
         track.xp * 10 + (row?.farm_xp_tenths ?? 0),
         STORES_MAX - qty,
+        utcDay(nowS),
       );
     const args = [mapId, buildingKey, stamp];
     const next = farmReadyAt(nowS, old.material);
-    const [result] = await db.batch([
+    const [result, counted] = await db.batch([
       claim,
+      countFarmHarvest(db, 'crop', nowS, mapId, buildingKey, stamp),
       db
         .prepare(
           `INSERT INTO home_crop_picks SELECT ?1,?2,?4,?5,?6 WHERE ${wrote}
@@ -184,6 +196,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
         .bind(...args, player.id, character, track.xp + xp, credit % 10, nowS),
     ]);
     if (!result.meta.changes) {
+      if ((await farmDailyStatus(ctx, player.id)).crop >= FARM_DAILY_LIMIT) return { error: 'farm-crop-limit' };
       const { qty: held } = await db
         .prepare('SELECT COALESCE(SUM(qty),0) AS qty FROM prof_stores WHERE player=? AND char_id=? AND material=?')
         .bind(player.id, character, old.material)
@@ -200,6 +213,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       qty,
       xp,
       ready: next,
+      dailyHarvest: counted.results[0],
       now: nowS,
       track: trackView(await trackRow(db, player.id, character, 'herbalism'), 'herbalism', nowS),
       store: await storeOf(db, player.id, character, old.material),

@@ -1,5 +1,6 @@
 import { FARM_ANIMALS, farmSpecies } from '../net/farmAnimals.js';
-import { templateByIndex } from '../systems/item/itemTemplates.js';
+import { herbPicture } from '../world/herbPicture.js';
+import { keyTemplate } from '../net/professionLaw.js';
 import { homeDecorShownHere } from '../systems/online/homeMute.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { farmTown, farmHasSpot, canPlant, GARDEN_SLOTS, posedSpots } from '../net/farmLaw.js';
@@ -10,8 +11,7 @@ export function cropPicture(material) {
   if (material === 'food:apple') return [213, 1];
   if (material === 'food:orange') return [213, 0];
   if (material === 'food:mushroom') return [504, 23];
-  const herb = templateByIndex(material === 'reagent:nectar' ? 11 : Number(material.split(':')[1]));
-  return herb ? [herb.worldTextureArchive, herb.worldTextureRecord] : null;
+  return herbPicture(material === 'reagent:nectar' ? 11 : keyTemplate(material));
 }
 
 function plantedPicture(plants, slot, plant) {
@@ -112,22 +112,18 @@ export function blockCrops(map, homes, block, town, index = null, tag = null) {
     if (farm.fields.includes(cell)) fields.push({ ...owner, slot: 'field' + cell });
   }
   if (!native.size && !fields.length) return null;
-  return (flat, x, y, z, n) => {
-    const field =
-      flat.farmPlant != null || (fields.length > 0 && !native.size && /^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName));
+  return (flat, x, y, z) => {
+    const field = flat.farmPlant != null;
     if (field ? flat.archive !== 301 && !(flat.archive === 511 && flat.record === 22) : flat.archive !== 301)
       return null;
-    const prefix = n == null ? 0 : block.dfBlock.rmbBlock.miscFlatObjectRecords.length;
     const slot = field ? 'field' + cell : 'crop' + flat.record;
-    const plant = field ? (flat.farmPlant ?? (n == null ? null : n - prefix)) : (counts.get(slot) ?? 0);
+    const plant = field ? flat.farmPlant : (counts.get(slot) ?? 0);
     if (!field) counts.set(slot, plant + 1);
     for (const owner of field ? fields : (native.get(flat.record) ?? [])) {
       const slot = owner.slot;
-      if (plant != null && !farmHasSpot(owner.farm, slot, plant)) continue;
-      if (plant != null) {
-        const node = addTarget(index, map, owner.key, slot, plant, x, y, z);
-        if (node) tag?.(node);
-      }
+      if (!farmHasSpot(owner.farm, slot, plant)) continue;
+      const node = addTarget(index, map, owner.key, slot, plant, x, y, z);
+      if (node) tag?.(node);
       return plantedPicture(owner.plants, slot, plant);
     }
     return null;

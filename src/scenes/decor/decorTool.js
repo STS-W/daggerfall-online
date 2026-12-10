@@ -91,7 +91,7 @@ import { goldSum, EMPIRE_ACCOUNT_WORDS } from '../../systems/homeWords.js';   //
 import { gardenMound, SOIL_TEXTURE } from '../gardenMound.js';
 import { posedSpots } from '../../net/farmLaw.js';
 import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../../net/farmAnimals.js';
-import { createDecorPlacer, decorEntrySized, decorYardEntry, decorHungFoot, decorNudgeStep, DECOR_TURN_STEP, DECOR_TURN_FINE, DECOR_RAISE_STEP, DECOR_RAISE_FINE, DECOR_NUDGE_STEP, DECOR_NUDGE_FINE, DECOR_GRID, wrapTurn } from '../../systems/decor/decorPlacer.js';   // DECOR-FIGURE: whether a piece takes a size step; NUDGE: the level push
+import { createDecorPlacer as newPlacer, decorEntrySized, decorYardEntry, decorHungFoot, decorNudgeStep, DECOR_TURN_STEP, DECOR_TURN_FINE, DECOR_RAISE_STEP, DECOR_RAISE_FINE, DECOR_NUDGE_STEP, DECOR_NUDGE_FINE, DECOR_GRID, wrapTurn } from '../../systems/decor/decorPlacer.js';   // DECOR-FIGURE: whether a piece takes a size step; NUDGE: the level push
 import { createDecorButton, createDecorPanel, createDecorBar, createDecorHotbar, decorWhyNot } from '../../ui/decorPanel.js';
 import { DecisionBoxWindow } from '../../ui/decisionBox.js';
 import { InputMessageBoxWindow } from '../../ui/inputMessageBox.js';
@@ -101,7 +101,7 @@ import { noteDecorShared } from '../../systems/decor/decorGrants.js';
 import { dropGhosts } from '../../systems/decor/homeStranded.js';   // HOME-STRANDED: a chest's move reaches every cached scene
 import { decorDelta, decorDraftParts, decorDraftText, decorHallDraftText, mintDecorTxn } from '../../systems/decor/decorDraft.js';   // DECOR-BATCH
 import { interiorDoorIndex, interiorDoorKey } from '../../systems/decor/decorInteriorDoors.js';
-import { DECOR_CAP, DECOR_HALL_CAP, DECOR_PRICE_PER_METRE, DECOR_HIDDEN_CAP, DECOR_REST_ID, decorPrice, decorPieceOf, decorPlaceOf, decorRefund, decorRescale, mintDecorId, DECOR_STATIONS, DECOR_STATION_FEES, DECOR_STATION_NAMES, decorGoldMove } from '../../net/decorLaw.js';
+import { DECOR_CAP, DECOR_HALL_CAP, DECOR_PRICE_PER_METRE, DECOR_HIDDEN_CAP, DECOR_REST_ID, decorPrice, decorPieceOf as readPiece, decorPlaceOf as readPlace, decorRefund, decorRescale, mintDecorId, DECOR_STATIONS, DECOR_STATION_FEES, DECOR_STATION_NAMES, decorGoldMove } from '../../net/decorLaw.js';
 import { decorKey, DECOR_KINDS, decorFlatLight, decorWhatKind, decorRoomEntries } from '../../systems/decor/decorCatalogue.js';
 import { decorOwnEntry, decorItemName, decorMountDye, decorMountDyeTarget } from '../../systems/decor/decorItems.js';
 import { decorFurnishingEntry, isFurnishing } from '../../systems/decor/decorFurnish.js';
@@ -417,6 +417,10 @@ export const eyePoint = (collider, eye, dir, skip = null) => eyeHit(collider, ey
  *                      climateOf), a Promise or nothing; none, drawn at once
  */
 export function createDecorTool(deps) {
+  const fields = () => deps.room?.()?.fields;
+  const decorPieceOf = (raw) => readPiece(raw, fields());
+  const decorPlaceOf = (raw) => readPlace(raw, fields());
+  const createDecorPlacer = (entry, options) => newPlacer(entry, { ...options, fields: fields() });
   const { renderer, pool } = deps;
   /** The pieces standing now. `list` is the picture a save writes, which a wagon holds back until Confirm. */
   const roomPieces = () => (pool.live?.() ?? pool.list());

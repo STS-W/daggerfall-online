@@ -161,7 +161,10 @@ export function decorHungFoot(piece, size, radius = 0, k = 1) {
  * is set on the surface, the turn its spin there. WALL-CLEAR: `flat` a flat's size { w, h } in metres at scale 1 - how far it
  * reaches into a wall it is set on.
  */
-export function createDecorPlacer(entry, { radius = null, box = null, from = null, free = false, flat = null } = {}) {
+export function createDecorPlacer(
+  entry,
+  { radius = null, box = null, from = null, free = false, flat = null, fields = null } = {},
+) {
   let measured = radius; // the scan's, or what a copy was priced at - filled in once the scan reaches it
   const mount = !!entry.mount;
   const hangs = !mount && !!entry.hangs && entry.model == null; // YARD-WALLS: a picture hung flat on a wall it is set on
@@ -229,19 +232,22 @@ export function createDecorPlacer(entry, { radius = null, box = null, from = nul
     const push = [s.nudge[0], 0, s.nudge[1]]; // NUDGE: along the surface, never off it
     const off = dot(push, n);
     p = [0, 1, 2].map((i) => p[i] + up[i] * s.raise + n[i] * DECOR_MOUNT_LIFT + push[i] - n[i] * off);
-    return decorPieceOf({
-      id,
-      model: null,
-      flat: [entry.flat[0], entry.flat[1]],
-      item: entry.item ?? null,
-      pos: p,
-      rot,
-      scale: s.scale,
-      light: entry.light ? { ...entry.light, color: [...entry.light.color] } : null,
-      storage: false,
-      paid,
-      ...(hung ? { hung } : {}),
-    });
+    return decorPieceOf(
+      {
+        id,
+        model: null,
+        flat: [entry.flat[0], entry.flat[1]],
+        item: entry.item ?? null,
+        pos: p,
+        rot,
+        scale: s.scale,
+        light: entry.light ? { ...entry.light, color: [...entry.light.color] } : null,
+        storage: false,
+        paid,
+        ...(hung ? { hung } : {}),
+      },
+      fields,
+    );
   }
 
   return {
@@ -348,7 +354,7 @@ export function createDecorPlacer(entry, { radius = null, box = null, from = nul
         ...(entry.station ? { station: entry.station } : {}), // AUDIT HOME-STATIONS S1: a moved station keeps its craft
       };
       // Surveyed fields can extend beyond the furniture bound. Their complete footprint is checked by farmSiteClear.
-      return entry.farm ? piece : decorPieceOf(piece);
+      return entry.farm ? piece : decorPieceOf(piece, fields);
     },
   };
 }

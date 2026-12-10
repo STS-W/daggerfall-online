@@ -7,10 +7,11 @@ export const farmCenter = (center) => nodes.get(center);
 export function registerFarmBatch(batch, centers) {
   if (farmCenter(centers[0])) batch.farmVisibility = { centers, mask: new Uint8Array(centers.length), next: 0 };
 }
-export function refreshFarmSprites(batches, homes, nowS, version, renderer) {
+export function refreshFarmSprites(batches, homes, nowS, version, renderer, onVisibility = null) {
   for (const batch of batches ?? []) {
     const state = batch.farmVisibility;
     if (!state || (state.version === version && nowS < state.next)) continue;
+    const first = state.version === undefined;
     let changed = false;
     state.version = version;
     state.next = Infinity;
@@ -19,10 +20,9 @@ export function refreshFarmSprites(batches, homes, nowS, version, renderer) {
         due = homes?.get(n.bk)?.farmRest?.[n.slot + ':' + n.plant] ?? 0;
       const hidden = due > nowS ? 1 : 0;
       if (hidden) state.next = Math.min(state.next, due);
-      if (!n.species) {
-        if (hidden) FELLED.add(c);
-        else FELLED.delete(c);
-      }
+      if (hidden) FELLED.add(c);
+      else FELLED.delete(c);
+      if (first || state.mask[i] !== hidden) onVisibility?.(n, !!hidden);
       if (state.mask[i] !== hidden) {
         state.mask[i] = hidden;
         changed = true;

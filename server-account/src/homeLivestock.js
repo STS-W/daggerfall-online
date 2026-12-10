@@ -1,3 +1,5 @@
+import { utcDay } from '../../src/net/marksLaw.js';
+import { farmDailyRoom, farmDailyStatus, countFarmHarvest } from './farmDaily.js';
 import {
   FARM_ANIMALS,
   ANIMAL_REGROW_S,
@@ -7,7 +9,7 @@ import {
   wearFarmKnife,
 } from '../../src/net/farmAnimals.js';
 import { farmSiteClear } from '../../src/net/farmSite.js';
-import { farmPose, publicPlants } from '../../src/net/farmLaw.js';
+import { farmPose, publicPlants, FARM_DAILY_LIMIT } from '../../src/net/farmLaw.js';
 import { DECOR_YARD_CAP } from '../../src/net/decorLaw.js';
 import { payFromSave } from '../../src/net/realm/realmGoldLaw.js';
 import { STORES_MAX, PROF_XP_MAX, harvestXp } from '../../src/net/professionLaw.js';
@@ -24,7 +26,8 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
   const species = buy ? body.species : animalAt(profile, plots, slot, plant);
   if (!Object.hasOwn(FARM_ANIMALS, species)) return { error: 'bad-animal' };
   const animal = FARM_ANIMALS[species];
-  const update = (set) => db.prepare(`UPDATE homes SET ${set}=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`);
+  const update = (set, guard = '') =>
+    db.prepare(`UPDATE homes SET ${set}=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 ${guard}`);
   let steps, response, changeSave;
   if (buy) {
     const offset = body.offset;
@@ -66,8 +69,15 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
     const credit = (row?.farm_xp_tenths ?? 0) + scaleXp(harvestXp(1, track.rank, clean), xpPct(firm, 'hunting'));
     const xp = Math.min(PROF_XP_MAX - track.xp, Math.floor(credit / 10));
     const ready = nowS + ANIMAL_REGROW_S;
+    const stamp = crypto.randomUUID();
     steps = [
-      update('farm_write').bind(...ids, crypto.randomUUID(), home.bought_at, home.farm_plots),
+      update('farm_write', 'AND ' + farmDailyRoom('livestock', '?8')).bind(
+        ...ids,
+        stamp,
+        home.bought_at,
+        home.farm_plots,
+        utcDay(nowS),
+      ),
       mustChange(db),
       db
         .prepare(
@@ -103,6 +113,7 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
         .bind(player.id, character, track.xp + xp, credit % 10, nowS, track.xp, row?.farm_xp_tenths ?? 0),
       mustChange(db),
     );
+    steps.push(countFarmHarvest(db, 'livestock', nowS, map, key, stamp));
     changeSave = (save) => (wearFarmKnife(save) ? null : 'farm-knife');
     response = {
       ready,
@@ -117,10 +128,15 @@ export async function tendLivestock(ctx, player, body, env, { home, profile, plo
   const prep = await prepareRealmRecord(ctx, player.id, side.at, changeSave, { outbound: true });
   if ('error' in prep) return prep;
   try {
-    await db.batch([...prep.steps, ...steps]);
+    const results = await db.batch([...prep.steps, ...steps]);
+    if (!buy) response.dailyHarvest = results.at(-1).results[0];
   } catch {
     await dropIfUnnamed(db, ctx.bucket, player.id, character, prep.key);
-    return (await recordMovedOf(db, player.id, side.at)) ?? { error: 'farm-changed' };
+    const moved = await recordMovedOf(db, player.id, side.at);
+    if (moved) return moved;
+    if (!buy && (await farmDailyStatus(ctx, player.id)).livestock >= FARM_DAILY_LIMIT)
+      return { error: 'farm-livestock-limit' };
+    return { error: 'farm-changed' };
   }
   await dropObjects(ctx.bucket, [prep.prev]);
   if (!buy) {

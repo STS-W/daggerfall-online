@@ -143,8 +143,8 @@
   {
     "name": "YARD-WALLS-flag-unset",
     "file": "src/systems/decor/decorPlacer.js",
-    "old": "      ...(hung ? { hung } : {}),\n    });",
-    "new": "    });",
+    "old": "        ...(hung ? { hung } : {}),",
+    "new": "",
     "tests": [
       "test/scenes/yardwalls.test.js"
     ],

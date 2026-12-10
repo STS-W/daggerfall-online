@@ -76,7 +76,7 @@
   {
     "name": "DECOR2a-a-cost-moved-on",
     "file": "server-account/src/decor.js",
-    "old": "if (!was || !decorPieceOf({ ...was, ...pl })) return { error: 'bad-decor' };",
+    "old": "if (!was || !decorPieceOf({ ...was, ...pl }, fields)) return { error: 'bad-decor' };",
     "new": "if (!was) return { error: 'bad-decor' };",
     "tests": [
       "test/server/decor1.test.js"
@@ -346,8 +346,8 @@
   {
     "name": "DECOR2a-the-descriptor-left-off",
     "file": "src/systems/decor/decorPlacer.js",
-    "old": "        item: entry.item ?? null,",
-    "new": "        item: null,",
+    "old": "flat: entry.flat ? [entry.flat[0], entry.flat[1]] : null,\n        item: entry.item ?? null,",
+    "new": "flat: entry.flat ? [entry.flat[0], entry.flat[1]] : null,\n        item: null,",
     "tests": [
       "test/systems/decor2a.test.js"
     ]

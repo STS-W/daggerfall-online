@@ -881,11 +881,14 @@ export function createGatherHost(deps) {
     const lands = Number(a.act.landsIn) > 0 ? Number(a.act.landsIn) : 0;
     if (lands > 0) { follow = a; swings.push(a); }   // AUDIT GATHER-FEEL LANDING: stepped until its swing runs out
     if (a.clean) ear.say('clean', null, { of: a.act });   // PROF-SCENES: a clean finish rings - as its last blow lands
-    if (a.tool) wearForagingTool(a.tool, deps.entity());   // FORAGE0 14.1: a completed act wears its tool by one
+    if (a.tool && !a.submit) wearForagingTool(a.tool, deps.entity());   // FORAGE0 14.1: a completed act wears its tool by one
     const before = rank(a.profession);
     if (a.submit) {
       a.submit(report).then(
-        r => answered(a, r, before),
+        r => {
+          if (r?.ok && a.tool) wearForagingTool(a.tool, deps.entity());
+          answered(a, r, before);
+        },
         () => hud.toast(t('farm.late', 'Could not confirm the harvest. Try again.')),
       );
       return;

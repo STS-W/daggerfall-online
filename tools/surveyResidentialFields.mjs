@@ -3,7 +3,8 @@ import { collectBlockFlats } from '../src/world/rmbFlats.js';
 import { layoutRmbBlock, WINDMILL_MODEL_ID } from '../src/world/rmbLayout.js';
 import { RMB_SIDE } from '../src/world/locationLayout.js';
 import { TOWN_CROP_FIELDS } from '../src/world/townStandIns.js';
-import { sowField } from '../src/world/flatFields.js';
+import { classicModelIdOf, customModelFor } from '../src/world/customModels.js';
+import { blockSolids, sowField } from '../src/world/flatFields.js';
 import { dfMeshToModel, GLOBAL_SCALE } from '../src/world/meshReader.js';
 import { footRectsAt, modelFootRects } from '../src/scenes/homeYards.js';
 import { homeCandidate, homeFootprintM2 } from '../src/systems/online/onlineHomes.js';
@@ -13,14 +14,21 @@ import { blockBuildingCount, makeBuildingKey } from '../src/systems/talk/talkTop
 import { LIVESTOCK_PRICE } from '../src/net/farmAnimals.js';
 import { cropPatches, nearestFieldOwner, mergeRanges, FARM_FIELD_MARGIN } from './farmFieldOwnership.mjs';
 
-export function surveyResidentialFields(blocks, arch) {
+export function surveyResidentialFields(blocks, arch, enhanced = false) {
   const cache = new Map(),
     buildings = new Map(),
     feet = new Map();
+  const meshes = new Map();
+  function classicMesh(id) {
+    if (!meshes.has(id)) {
+      const i = arch.getRecordIndex(id);
+      meshes.set(id, i < 0 ? null : dfMeshToModel(arch.getMesh(i), () => ({ width: 64, height: 64 })));
+    }
+    return meshes.get(id);
+  }
   function footprint(m) {
     if (!feet.has(m.modelIdNum)) {
-      const mesh = arch.getMesh(arch.getRecordIndex(m.modelIdNum));
-      const cpu = dfMeshToModel(mesh, () => ({ width: 64, height: 64 }));
+      const cpu = classicMesh(m.modelIdNum);
       feet.set(m.modelIdNum, modelFootRects(cpu.positions, cpu.indices));
     }
     return footRectsAt(feet.get(m.modelIdNum), m.matrix);
@@ -43,17 +51,24 @@ export function surveyResidentialFields(blocks, arch) {
         (core && i < rmb.miscFlatObjectRecords.length ? mainPlants : plants).push({ ...f, plant });
       }
       parts.push(...cropPatches(plants), ...cropPatches(mainPlants).map((p) => ({ ...p, main: true })));
-      let start = 0;
-      for (const m of layoutRmbBlock(df).models) {
+      let ordinal = 0;
+      const models = layoutRmbBlock(df, { enhanced }).models;
+      const solid = blockSolids(models, (m) =>
+        m.enhancedOnly && !enhanced
+          ? null
+          : (customModelFor(m.modelIdNum, { classicModel: classicMesh }) ??
+            classicMesh(classicModelIdOf(m.modelIdNum))),
+      );
+      for (const m of models) {
         const spec = TOWN_CROP_FIELDS[m.modelIdNum];
         if (m.recordIndex != null || !spec) continue;
         const u = spec.rangeX / 2 + FARM_FIELD_MARGIN,
           v = spec.rangeZ / 2 + FARM_FIELD_MARGIN;
         const x = m.matrix[12],
           z = m.matrix[14],
-          end = start + sowField(spec, 504, 0, 0, 0).length;
-        parts.push({ rect: [x - u, z - v, x + u, z + v], start, end });
-        start = end;
+          spots = sowField(spec, 504, x, m.matrix[13], z, { solid, nextSpot: () => ordinal++ });
+        const ranges = mergeRanges(spots.map((f) => [f.farmPlant, f.farmPlant + 1]));
+        if (ranges.length) parts.push({ rect: [x - u, z - v, x + u, z + v], ranges });
       }
     }
     cache.set(name, parts);
@@ -128,7 +143,7 @@ export function surveyResidentialFields(blocks, arch) {
           part.main && c.x === h.x && c.y === h.y && (h.mill || h.record === (h.name.endsWith('00.RMB') ? 6 : 0));
         for (const f of part.group)
           add(local ? 'crop' + f.record : 'plot' + cell + '_' + f.record, f.plant, f.plant + 1);
-      } else add('field' + cell, part.start, part.end);
+      } else for (const [start, end] of part.ranges) add('field' + cell, start, end);
     }
     for (const [h, a] of additions) {
       const existing = town.find(([key]) => key === h.key);

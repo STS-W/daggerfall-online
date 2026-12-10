@@ -24,7 +24,8 @@ test('a target is emitted for every garden model, authored crop and satellite fi
   const size = farmPlantCount(profile, 'field0');
   assert.ok(size >= 300);
   const add = blockCrops(map, homes, block, town, cropTargets);
-  for (let n = 0; n < size; n++) add({ archive: 511, record: 22 }, 4 * (n % 22), 0, 4 * Math.floor(n / 22), n);
+  for (let n = 0; n < size; n++)
+    add({ archive: 511, record: 22, farmPlant: n }, 4 * (n % 22), 0, 4 * Math.floor(n / 22), n);
   const targets = [...cropTargets.values()].flat();
   assert.equal(targets.length, size);
   assert.equal(new Set(targets.map((t) => t.key)).size, size);

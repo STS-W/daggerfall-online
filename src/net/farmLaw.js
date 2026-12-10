@@ -4,6 +4,7 @@ import survey from './farmProperties.json' with { type: 'json' };
 import { material as materialOf } from './nodeLaw.js';
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
 
+export const FARM_DAILY_LIMIT = 500;
 export const farmYield = (specs) => (specs?.[50] === 'gardener' ? 2 : 1);
 export const GARDEN_SLOTS = ['bed1', 'bed2', 'bed3', 'bed4'];
 const plantable = new Set([
@@ -20,6 +21,17 @@ export const farmGrowDays = (key) => materialOf(key).tier * 2;
 // Generated country locations inherit the exterior of a named Bay template.
 let provincialTemplates;
 const indexes = new Map();
+function townIndex(key, groups) {
+  if (!indexes.has(key)) {
+    const index = new Map();
+    for (const [properties, towns] of groups) {
+      const homes = new Map(properties.map(([bk, id]) => [bk, survey.profiles[id]]));
+      for (const town of towns) index.set(town, homes);
+    }
+    indexes.set(key, index);
+  }
+  return indexes.get(key);
+}
 export function farmTown(map, layout = null) {
   if (layout != null && typeof layout !== 'string') return null;
   const name =
@@ -29,16 +41,8 @@ export function farmTown(map, layout = null) {
       .sort()
       .join('+') || 'classic';
   if (!Object.hasOwn(survey.layouts, name)) return null;
-  let index = indexes.get(name);
-  if (!index) {
-    index = new Map();
-    const groups = survey.layouts[name];
-    for (const [properties, towns] of typeof groups === 'string' ? survey.layouts[groups] : groups) {
-      const homes = new Map(properties.map(([key, id]) => [key, survey.profiles[id]]));
-      for (const town of towns) index.set(town, homes);
-    }
-    indexes.set(name, index);
-  }
+  const groups = survey.layouts[name];
+  const index = townIndex(name, typeof groups === 'string' ? survey.layouts[groups] : groups);
   if (index.has(map)) return index.get(map);
   if (!provincialTemplates) {
     provincialTemplates = new Map();
@@ -46,7 +50,9 @@ export function farmTown(map, layout = null) {
       for (const town of towns) provincialTemplates.set(town, Number(template));
   }
   const template = provincialTemplates.get(map);
-  return template === undefined ? null : farmTown(template);
+  return template === undefined
+    ? null
+    : (townIndex('province:' + name, survey.provincialLayouts[name]).get(template) ?? null);
 }
 export const farmProperty = (map, key, layout = null) => farmTown(map, layout)?.get(key) ?? null;
 

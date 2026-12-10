@@ -74,7 +74,7 @@ test('Beautiful Villages attaches the outlying crop blocks to Rlictta Grange and
     [301, 2],
     [511, 22],
   ])
-    assert.deepEqual(picture({ archive, record }), cropPicture('p2:30'));
+    assert.deepEqual(picture({ archive, record, farmPlant: 0 }), cropPicture('p2:30'));
   assert.equal(picture({ archive: 201, record: 2 }), null);
   assert.equal(farmTown(39204823, {}), null);
 });
@@ -215,4 +215,95 @@ test('a closer mill owns the field, and an equidistant farmhouse wins independen
     assert.equal(nearestFieldOwner([7, 1, 9, 3], candidates), house);
     assert.equal(nearestFieldOwner([9, 1, 11, 3], candidates), mill);
   }
+});
+
+test('Berbaaqnia field prices exclude blocked soil and only surviving ordinals offer interactions', async () => {
+  const map = 16124193,
+    key = 131332;
+  const town = farmTown(map, 'beautiful-cities+beautiful-villages');
+  const p = town.get(key);
+  assert.equal(p.price, 488000);
+  const slot = 'field' + p.fields[0];
+  assert.equal(
+    p.sizes.reduce((a, b) => a + b, 0),
+    476,
+  );
+  const { farmHasSpot } = await import('../../src/net/farmLaw.js');
+  const index = new Map();
+  const cell = p.fields[0];
+  const visit = blockCrops(map, null, { x: Math.floor(cell / 8), y: cell % 8, blockName: 'test' }, town, index);
+  for (let i = 0; i < 484; i++) visit({ archive: 301, record: 19, farmPlant: i }, i * 4, 0, 0);
+  const nodes = [...index.values()].flat().filter((n) => n.bk === key);
+  assert.equal(nodes.length, 476);
+  assert.ok(nodes.every((n) => farmHasSpot(p, slot, n.plant)));
+  const before = nodes.length;
+  visit({ archive: 511, record: 22 }, 0, 0, 0, 1);
+  assert.equal([...index.values()].flat().filter((n) => n.bk === key).length, before);
+});
+
+test('the White Gnome Lodge uses its provincial template grid with Beautiful Villages livestock ownership', () => {
+  const keys = (layout) => [...farmTown(817639368, layout).keys()].sort((a, b) => a - b);
+  assert.deepEqual(keys(null), [6, 9]);
+  for (const layout of ['beautiful-villages@1.4.2', 'beautiful-cities+beautiful-villages'])
+    assert.deepEqual(keys(layout), [4, 16777216]);
+});
+
+test('farm soil swaps immediately on harvest, reskin and regrowth, leaving sheep and gardens their own visuals', async () => {
+  const { refreshFarmPixel, releaseFarmSoil } = await import('../../src/scenes/farmSoil.js');
+  const { tagFarmCenter, registerFarmBatch } = await import('../../src/scenes/farmVisibility.js');
+  const { FELLED } = await import('../../src/ai/cover.js');
+  const pixel = { samples: new Float32Array(129 * 129), models: [], batches: [] };
+  const centers = [
+    [2, 0, 3],
+    [5, 0, 3],
+    [8, 0, 3],
+  ];
+  const slots = ['field0', 'bed1', 'animal-sheep'];
+  for (const [i, c] of centers.entries())
+    tagFarmCenter(c, {
+      bk: 6,
+      slot: slots[i],
+      plant: 0,
+      x: c[0],
+      y: c[1],
+      z: c[2],
+      ...(i === 2 ? { species: 'sheep' } : {}),
+    });
+  const batch = () => {
+    pixel.batches = [{}];
+    registerFarmBatch(pixel.batches[0], centers);
+  };
+  let uploads = 0,
+    frees = 0;
+  const renderer = {
+    createMesh: (m) => {
+      uploads++;
+      return m;
+    },
+    destroyMesh: () => {
+      frees++;
+    },
+    moveBillboardBatch() {},
+  };
+  const rest = { 'field0:0': 30, 'bed1:0': 30, 'animal-sheep:0': 30 };
+  const homes = new Map([[6, {}]]);
+  batch();
+  refreshFarmPixel(pixel, homes, 10, 1, renderer);
+  assert.equal(pixel.models.length, 0);
+  homes.get(6).farmRest = rest;
+  refreshFarmPixel(pixel, homes, 20, 2, renderer);
+  assert.equal(pixel.models.length, 1);
+  assert.ok(pixel.models[0]._box[0] > 1 && pixel.models[0]._box[3] < 3);
+  assert.ok(centers.every((c) => FELLED.has(c)));
+  batch();
+  refreshFarmPixel(pixel, homes, 29, 3, renderer);
+  assert.equal(uploads, 1);
+  batch();
+  refreshFarmPixel(pixel, homes, 30, 4, renderer);
+  assert.equal(pixel.models.length, 0);
+  assert.ok(centers.every((c) => !FELLED.has(c)));
+  refreshFarmPixel(pixel, homes, 20, 5, renderer);
+  releaseFarmSoil(pixel, renderer);
+  assert.equal(pixel.models.length, 0);
+  assert.equal(uploads, frees);
 });

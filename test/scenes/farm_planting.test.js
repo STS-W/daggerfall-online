@@ -3,7 +3,10 @@ import { BAG_TEMPLATE } from '../../src/net/bagLaw.js';
 import assert from 'node:assert/strict';
 import { farmTown, publicPlants } from '../../src/net/farmLaw.js';
 import { plantingItems, takePlantingItem } from '../../src/net/farmItems.js';
-import { cropPicture, blockCrops, drawGardenBeds } from '../../src/scenes/farmPlots.js';
+import { cropPicture, blockCrops, drawGardenBeds, plantSignature } from '../../src/scenes/farmPlots.js';
+import { HERB_TABLES } from '../../src/net/nodeLaw.js';
+import { PLANT_GROUP_TEMPLATES } from '../../src/net/professionLaw.js';
+import { herbKind } from '../../src/scenes/herbHost.js';
 import { farmCropKind } from '../../src/scenes/farmCropHost.js';
 
 const rose = { group: 'PlantIngredients1', templateIndex: 19, stackCount: 2 };
@@ -81,8 +84,55 @@ test('replacing one model preserves its neighbors in a legacy bed, a field and a
     { x: 0, y: 0, blockName: 'FARMBA10.RMB', dfBlock: { rmbBlock: { miscFlatObjectRecords: [] } } },
     fieldTown,
   );
-  assert.deepEqual(field({ archive: 511, record: 22 }, 0, 0, 0, 32), cropPicture('p1:19'));
-  assert.equal(field({ archive: 511, record: 22 }, 0, 0, 0, 31), null);
+  assert.deepEqual(field({ archive: 511, record: 22, farmPlant: 32 }, 0, 0, 0), cropPicture('p1:19'));
+  assert.equal(field({ archive: 511, record: 22, farmPlant: 31 }, 0, 0, 0), null);
+});
+
+test('each plantable herb uses its wild patch sprite, including herbs gathered in both regions', () => {
+  const wild = herbKind({ book: {} });
+  const templates = new Set(Object.values(HERB_TABLES).flat(2));
+  for (const [group, ids] of Object.entries(PLANT_GROUP_TEMPLATES)) {
+    for (const herb of ids) {
+      assert.ok(templates.has(herb));
+      const [picture] = wild.flatsOf({ herb, slot: 0, local: [0, 0, 0] });
+      assert.deepEqual(cropPicture(group + ':' + herb), [picture.archive, picture.record]);
+    }
+  }
+  assert.deepEqual(cropPicture('reagent:nectar'), cropPicture('p1:11'));
+  assert.deepEqual(['food:apple', 'food:orange', 'food:mushroom'].map(cropPicture), [
+    [213, 1],
+    [213, 0],
+    [504, 23],
+  ]);
+});
+
+test('harvesting retains authored field art through regrowth until that individual spot is replanted', () => {
+  const map = 39204823,
+    key = 65792,
+    town = farmTown(map, 'beautiful-villages@1');
+  const home = { mine: true },
+    homes = new Map([[key, home]]);
+  const original = plantSignature(homes, map);
+  const model = (archive, record, farmPlant) =>
+    blockCrops(
+      map,
+      homes,
+      { x: 0, y: 0, blockName: 'FARMBA10.RMB' },
+      town,
+      new Map(),
+    )({ archive, record, farmPlant }, 0, 0, 0);
+  const summer = [301, 2],
+    winter = [511, 22];
+  for (const rest of [undefined, { 'field0:0': 300 }, {}]) {
+    home.farmRest = rest;
+    assert.equal(plantSignature(homes, map), original);
+    for (const [a, r] of [summer, winter]) assert.equal(model(a, r, 0), null);
+  }
+  home.plants = { field0: { spots: { 0: 'p1:19' } } };
+  for (const [a, r] of [summer, winter]) {
+    assert.deepEqual(model(a, r, 0), cropPicture('p1:19'));
+    assert.equal(model(a, r, 1), null);
+  }
 });
 
 test('the soil interaction opens its own spot and rechecks the carried item, player and yard before planting', async () => {

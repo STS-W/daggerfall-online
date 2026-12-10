@@ -1,4 +1,4 @@
-import { farmProperty, farmRects } from '../../src/net/farmLaw.js';
+import { farmProperty, farmRects, farmFieldsForRead } from '../../src/net/farmLaw.js';
 // @ts-check
 // ═══════════════════════════════════════════════════════════════════
 // DECOR1 - AN ONLINE HOME'S DECOR, KEPT WHERE EVERY VISITOR READS IT.
@@ -192,12 +192,14 @@ export function pieceOfRow(row) {
   if (row.item != null) {
     try { item = JSON.parse(row.item); } catch { return null; }
   }
+  const fields = row.yard === 1 && Array.isArray(place.pos) && place.pos.some((v) => Math.abs(v) > DECOR_YARD_POS_MAX)
+    ? farmFieldsForRead(row.map_id, row.building_key) : null;
   return decorPieceOf({
     ...place, id: row.id,
     model: row.model ?? null,
     flat: row.model == null ? [row.flat_archive, row.flat_record] : null,
     item,
-  });
+  }, fields);
 }
 
 /** The shared first steps of every write: a registered account, a home named, a character, the hour's writes.
@@ -436,23 +438,24 @@ export async function moveDecor(ctx, player, { mapId, buildingKey, character, id
   const shut = await writeDoor(ctx, player, { mapId, buildingKey, character });
   if (shut) return { error: shut };
   if (typeof id !== 'string' || !DECOR_ID_RE.test(id)) return { error: 'no-decor' };
-  const pl = decorPlaceOf(place);
-  if (!pl) return { error: 'bad-decor' };
   const { db } = ctx;
   const row = await db.prepare(`SELECT * FROM ${S.table} WHERE map_id = ? AND building_key = ? AND id = ? AND ${S.owns}`)
     .bind(mapId, buildingKey, id, mapId, buildingKey, player.id, character).first();
   if (!row) return { error: 'no-decor' };
+  const fields = row.yard === 1 ? await yardFields(db, mapId, buildingKey, place?.pos) : null;
+  const pl = decorPlaceOf(place, fields);
+  if (!pl) return { error: 'bad-decor' };
   // DECOR2a: the moved piece must be one the law takes, as a placed one must - the owner's own item never comes to cost
   // gold or hold things (a piece the law refuses reads as nothing, and its cost would be owed at a sale)
   const was = pieceOfRow(row);
-  if (!was || !decorPieceOf({ ...was, ...pl })) return { error: 'bad-decor' };
+  if (!was || !decorPieceOf({ ...was, ...pl }, fields)) return { error: 'bad-decor' };
   if (guildPieceRule({ ...was, ...pl }, { hall: true, yard: false })) return { error: 'bad-decor' };   // AUDIT GUILD-SHOP S5: a guild piece moved stays one - nothing held, no station
   // DECOR-FIGURE: a figure moved to any size but its own is refused - one grown before this keeps its record's scale on a
   // turn or a station (it is drawn at its own size all the same), and is brought back to it by any move of the placer's
   if (!decorScaleOk({ ...was, ...pl }) && pl.scale !== was.scale) return { error: 'decor-figure' };   // AUDIT HOME-VOTE II C2: its own word - a stale copy's turn of a figure brought back to 1 on another device
   // HOME-VENDOR: a trader with goods for sale stays one - its stock is bought at it alone (market.js)
   if (was.station === 'vendor' && (pl.station ?? null) !== 'vendor' && await vendorStocked(db, mapId, id)) return { error: 'vendor-stocked' };
-  if (row.yard === 1 && !decorYardPlaceOf(pl, await yardFields(ctx.db,mapId,buildingKey,pl.pos))) return { error: 'bad-decor' };   // HOME-YARD: a yard's piece stays a yard's
+  if (row.yard === 1 && !decorYardPlaceOf(pl, fields)) return { error: 'bad-decor' };   // HOME-YARD: a yard's piece stays a yard's
   if (row.yard === 1 && !decorYardHighOk(pl)) return { error: 'yard-high' };   // YARD-HEIGHT: nor moved up into a tower
   const { delta, ledger } = decorGoldMove(was, pl, row.paid);   // AUDIT REALM L1-F3: half back of what records paid
   const hall = delta > 0 ? await S.guildOf(db, mapId, buildingKey) : null;

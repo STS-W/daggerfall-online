@@ -341,10 +341,19 @@ export function decorNameOf(raw) {
   return name;
 }
 
-export function decorPlaceOf(raw) {
+function fieldHolds([x, y, z], fields) {
+  return (
+    Math.abs(y) <= DECOR_YARD_POS_MAX &&
+    Array.isArray(fields) &&
+    fields.some(([x0, z0, x1, z1]) => x >= x0 && z >= z0 && x <= x1 && z <= z1)
+  );
+}
+
+export function decorPlaceOf(raw, fields = null) {
   if (!raw || typeof raw !== 'object') return null;
   const { pos, rot, scale, light = null, storage = false, paid, station = null, hung = false } = raw;
-  if (!triple(pos, DECOR_POS_MAX) || !triple(rot, 180)) return null;
+  if (!triple(rot, 180)) return null;
+  if (!triple(pos, DECOR_POS_MAX) && !(triple(pos, Number.MAX_SAFE_INTEGER) && fieldHolds(pos, fields))) return null;
   if (!fin(scale) || scale < DECOR_SCALE_MIN || scale > DECOR_SCALE_MAX) return null;
   if (typeof storage !== 'boolean' || typeof hung !== 'boolean') return null;
   if (station !== null && (!DECOR_STATIONS.includes(station) || storage)) return null;
@@ -369,10 +378,10 @@ export function decorPlaceOf(raw) {
 /** A WHOLE piece - its id, what it is, where it stands - projected, or null. DECOR2a: the owner's own item costs
  *  nothing to stand (Mac: "Free and can be picked back up") and holds nothing - it IS a thing, not a place to keep
  *  things - so one that says it cost gold (half of it would come back at a sale) or holds things is no piece. */
-export function decorPieceOf(raw) {
+export function decorPieceOf(raw, fields = null) {
   if (typeof raw?.id !== 'string' || !DECOR_ID_RE.test(raw.id) || raw.id === DECOR_REST_ID) return null; // AUDIT FB1029f A5: the home's rest row's id is no piece's
   const what = decorWhatOf(raw);
-  const place = decorPlaceOf(raw);
+  const place = decorPlaceOf(raw, fields);
   if (!what || !place || (what.item && (place.paid !== 0 || place.storage || place.station))) return null; // HOME-STATIONS: one's own item serves no craft
   if (place.hung && (what.model != null || what.item || isNpcFlat(what.flat[0]) || isNatureArchive(what.flat[0])))
     return null; // YARD-WALLS: a catalogue picture hangs, never a model, one's own item or a person; AUDIT FB1031 Y6: nor a tree or a plant, as the placer hangs none
@@ -528,16 +537,13 @@ export const DECOR_YARD_HIGH_WHY = `Too high. Yard decorations can be at most ${
 /** A yard piece's place, projected (decorPlaceOf's), or null - one that holds things, serves a craft, gives light or
  *  stands past the yard's bound is no yard's. */
 export function decorYardPlaceOf(raw, fields = null) {
-  const pl = decorPlaceOf(raw);
+  const pl = decorPlaceOf(raw, fields);
   if (!pl || pl.storage || pl.station || pl.light) return null;
   if (pl.pos.every((v) => Math.abs(v) <= DECOR_YARD_POS_MAX)) return pl;
-  const [x, y, z] = pl.pos;
-  return Math.abs(y) <= DECOR_YARD_POS_MAX && fields?.some(([a, b, c, d]) => x >= a && z >= b && x <= c && z <= d)
-    ? pl
-    : null;
+  return fieldHolds(pl.pos, fields) ? pl : null;
 }
 /** A whole yard piece (decorPieceOf's), or null - one's own item stands in no yard. */
 export function decorYardPieceOf(raw, fields = null) {
-  const p = decorPieceOf(raw);
+  const p = decorPieceOf(raw, fields);
   return p && !p.item && decorYardPlaceOf(p, fields) ? p : null;
 }

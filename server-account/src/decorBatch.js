@@ -13,7 +13,7 @@ import {
   DECOR_BATCH_OPS, decorCapOf, DECOR_HALL_CAP, DECOR_ID_RE, DECOR_OPS_MAX, DECOR_OPS_WINDOW_S, DECOR_TXN_RE, DECOR_YARD_CAP,
   decorGoldMove, decorPieceOf, decorScaleOk, decorYardHighOk, decorYardPieceOf,
 } from '../../src/net/decorLaw.js';
-import { OWNS, provenOf, vendorStocked } from './decor.js';
+import { OWNS, pieceOfRow, provenOf, vendorStocked } from './decor.js';
 import {
   dropIfUnnamed, dropObjects, getRealmBlob, mustChange, prepareRealmRecord, realmActFirst, realmSaveTextOf, realmSideOf, REALM_ID_RE,
 } from './realm.js';
@@ -46,14 +46,6 @@ function stripDecorItems(save, ids) {
     for (const id of want) if (Object.prototype.hasOwnProperty.call(scene.decorItems, id)) { delete scene.decorItems[id]; n += 1; }
   }
   return n;
-}
-
-function rowPiece(row) {
-  let place = null;
-  let item = null;
-  try { place = JSON.parse(row.place); } catch { return null; }
-  if (row.item != null) { try { item = JSON.parse(row.item); } catch { return null; } }
-  return decorPieceOf({ ...place, id: row.id, model: row.model ?? null, flat: row.model == null ? [row.flat_archive, row.flat_record] : null, item });
 }
 
 function sameWhat(was, now) {
@@ -132,7 +124,7 @@ export async function commitDecorBatch(ctx, player, body = {}) {
     .bind(mapId, buildingKey, out).all();
   const have = new Map();
   for (const row of results) {
-    const piece = rowPiece(row);
+    const piece = pieceOfRow(row);
     if (piece) have.set(piece.id, { row, piece });
   }
   const revRow = await db.prepare('SELECT rev FROM decor_rev WHERE map_id = ? AND building_key = ?').bind(mapId, buildingKey).first();

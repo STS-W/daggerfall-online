@@ -33,8 +33,10 @@ import { ecoOrigin } from '../world/ecotone.js';
 import { festivalBannerAnchors, festivalLanternsOf } from './seatFestival.js';
 import { flatBatchAabb, localAabb, transformedAabb } from '../render/frustum.js';
 import { floraSwayOf } from '../systems/wind/windDrive.js';
+import { HERB_FLAT_ARCHIVE, PATCH_SCALE } from '../world/herbPicture.js';
+import { refreshFarmPixel } from './farmSoil.js';
 import { gardenMound, SOIL_TEXTURE } from './gardenMound.js';
-import { tagFarmCenter, farmCenter, registerFarmBatch, refreshFarmSprites } from './farmVisibility.js';
+import { tagFarmCenter, farmCenter, registerFarmBatch } from './farmVisibility.js';
 import { blockLivestock, blockCrops, drawGardenBeds, plantSignature } from './farmPlots.js';
 import { farmTown, farmRects } from '../net/farmLaw.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
@@ -264,10 +266,10 @@ export function createPixelBuild(host) {
         if (isCoverFlat(archive, record, sib.size)) for (const c of centers) coverItems.push(...coverProxies(c, sib.size, { tree: g.natureSet.has(archive) && isTreeRecord(g.natureBase(archive), record) }));   // AUDIT TACT B2: a tree's trunk and crown
         continue;
       }
-      const animal = farmCenter(centers[0]);
-      const scale = animal?.scale ?? 1;
-      const size = scale === 1 ? plain : {w: plain.w * scale, h: plain.h * scale};   // the record, uploaded (world/naturePicture.js)
-      const batch = renderer.createBillboardBatch(archive, record, animal?.mirror ? {...size,w:-size.w} : size, centers);
+      const farm = farmCenter(centers[0]);
+      const scale = farm && archive === HERB_FLAT_ARCHIVE ? PATCH_SCALE : (farm?.scale ?? 1);
+      const size = scale === 1 ? plain : { w: plain.w * scale, h: plain.h * scale };
+      const batch = renderer.createBillboardBatch(archive, record, farm?.mirror ? { ...size, w: -size.w } : size, centers);
       registerFarmBatch(batch, centers);
       batch._box = flatBatchAabb(centers, size);   // EV3
       batch.sway = floraSwayOf(archive, g.natureSet, size.h);   // WIND3: the flora lean with the wind, nothing else does
@@ -761,7 +763,7 @@ export function createPixelBuild(host) {
           });
         }
         let farmNode;
-        const cropAt = blockCrops(homeTown,townHomes,b,farms,cropTargets,node=>{farmNode=node;});
+        const cropAt = blockCrops(homeTown, townHomes, b, farms, cropTargets, (node) => { farmNode = node; });
         const animalAt = blockLivestock(homeTown,b,farms,cropTargets);
         for (const [n, flat] of blockFlats.entries()) {
           const lift = fabricLift(fabric, b.originX + flat.x, b.originZ + flat.z);   // AUDIT PROP-GROUND: a flat on the street its fabric lays stands on it
@@ -815,7 +817,7 @@ export function createPixelBuild(host) {
           const hillY = hillSeat && isNatureArchive(flat.archive) ? NATURE_FLATS_Y + off - (blockY - locLocal[1]) : null;
           const fy = hillY !== null ? blockY + seatNatureFlat(hillSeat, flat.x, flat.z, hillY) : flat.archive === natureArchive ? locLocal[1] + flat.y + off : blockY + flat.y + lift;
           farmNode = animalAt?.(flat,fx,fy,fz);
-          const planted = cropAt?.(flat,fx,fy,fz,n);
+          const planted = cropAt?.(flat,fx,fy,fz);
           if (planted) addFlat(planted[0], planted[1], fx, fy, fz, { farm: farmNode });
           else addFlat(flat.archive, flat.record, fx, fy, fz, { block, n, farm: farmNode });
           // FLORA-GROUND, THE RINGS (scenes/floraSeat.js): a nature flat stood on the ground - the climate's, the plane's
@@ -1241,7 +1243,10 @@ export function createPixelBuild(host) {
       soil ??= gardenMound();
       addStatic(soil,trs(x,y,z,0,0,0,scale,scale,scale),true);
     },(x,z)=>surfaceHeightAt(samples,x,z));
-    if (soil) { await getTexture(SOIL_TEXTURE[0]); uploadRecord(SOIL_TEXTURE[0],SOIL_TEXTURE[1]); }
+    if (soil || cropTargets?.size) {
+      await getTexture(SOIL_TEXTURE[0]);
+      uploadRecord(SOIL_TEXTURE[0], SOIL_TEXTURE[1]);
+    }
     const coverItems = [];   // TACT1: the pixel's solid flats, pixel-local, the centres by reference (a felled tree sinks its own)
     // LPT1: the pixel's low-poly trees - the handles its far pictures stand on (held until the pixel goes), and a group a
     // batch: its handle, its centres, which of them are the terrain's own. The set is made when the pixel comes near
@@ -1512,7 +1517,6 @@ export function createPixelBuild(host) {
     if (!wodKept.life) wodForgetPeerSites(pkey);   // AUDIT WOD7: a fresh promote's markers are its own again
     if (key === pkey && isEnhanced() && !midRingDisabled()) stampPixelFade(terrain, px, py, host.state.current, overworldTint(maps.getClimateIndex(px, py), host.woods.getHeightMapValue(px, py)), performance.now());   // MID-RING: the stream's new pixel eases out of the middle ring's tint
     if (_building.get(key) === made) _building.delete(key);   // BUILD-FAIL1: the entry owns them from here
-    if (cropTargets?.size) refreshFarmSprites(batches, onlineHomes?.homesIn(homeTown), Math.floor(Date.now()/1000), homeLookRead, renderer);
     swap.publish(px, py, key, made, {   // IC-SWAP-BEHIND: published - behind, the old view down and this one's woken in the same step
       staticBatch,   // PERF4: the merged static models, drawn with the pixel matrix; null when the pixel has none
       // AUDIT-TO1 B2: DaggerfallTerrain.MapData.locationRect - the tile
@@ -1589,6 +1593,7 @@ export function createPixelBuild(host) {
       avgY: dfLocation ? avg * worldHeight : 0,
       capitalLod: capitalViewOf(dfLocation),   // IC-GRAND: the view a slice of the Imperial City was built in (scenes/tamrielSweepsHost.js sweepCapitalLod)
     });
+    if (cropTargets?.size) refreshFarmPixel(built.get(pkey), onlineHomes?.homesIn(homeTown), Math.floor(Date.now() / 1000), homeLookRead, renderer);
     if (deepWaters) deepWaters.published(built.get(pkey), dwResult);   // DW-B: the near promote stands with the pixel, or the pixel waits its turn
     if (dwDecor) dwDecor.onPromote(built.get(pkey));   // DW-E2: UnderwaterDecorations.HandlePromote, after the floor builder's (the subscription order)
     if (host.oceanHoles) host.oceanHoles.promoted(built.get(pkey));   // OH-B: DaggerfallTerrain.OnPromoteTerrainData -> OceanHoles.OnTerrainPromoted (its dependant, subscribed after both of the sea's)
@@ -1816,8 +1821,8 @@ export function createPixelBuild(host) {
           const i = p.batches.indexOf(b);
           if (i >= 0) p.batches.splice(i, 1);
         }
-        if (p.cropTargets?.size) refreshFarmSprites(made.batches, onlineHomes?.homesIn(p.homeTown), Math.floor(Date.now()/1000), p._lookV, renderer);
         p.batches.unshift(...made.batches);
+        if (p.cropTargets?.size) refreshFarmPixel(p, onlineHomes?.homesIn(p.homeTown), Math.floor(Date.now() / 1000), p._lookV, renderer);
         const forestGroups = new Map();
         for (const [k, g] of p.forest.groups) if (!sk.forest.has(k)) forestGroups.set(k, g);   // the jungle's stand as they stood
         for (const [k, g] of made.forestGroups) forestGroups.set(k, g);
