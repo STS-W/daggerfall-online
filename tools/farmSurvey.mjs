@@ -135,7 +135,9 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
       }
       const town = homes.map((h) => {
         const base = homeOnlinePrice(h.ground, ext.width * ext.height);
-        const price = base + 2000 * (h.crops.length + h.fields.length);
+        const sizes = [...h.sizes, ...h.fields.map((f) => f.size)];
+        const soilSpots = sizes.reduce((total, count) => total + count, 0);
+        const price = Math.min(500_000, base + 500 * soilSpots);
         const relative = (rect, dx, dz) =>
           rect.map((v, i) => Math.round(100 * (v + (i % 2 ? dz - h.at[2] : dx - h.at[0]))) / 100);
         const bounds = [
@@ -152,7 +154,7 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
           intern({
             block: h.name,
             crops: h.crops,
-            sizes: [...h.sizes, ...h.fields.map((f) => f.size)],
+            sizes,
             fields: h.fields.map((f) => f.x * 8 + f.y),
             shape: shapeIds.get(shapeKey),
             base,

@@ -25,7 +25,9 @@ The classic Bay contains 1,841 such locations, including 237 named orchards and 
 
 A property's base yard comes from its building frame in `src/scenes/homeYards.js`. Surveyed fields add rectangles relative to that frame. The gaps between separate fields stay outside the lot unless another part of the lot covers them. Roads, neighboring houses and their yard margins still apply. Ordinary homes keep their existing lot. The general furniture coordinate limit of 256 metres still applies to a decoration. Agricultural beds can extend farther.
 
-Built-in beds retain Daggerfall's authored pictures and begin growing from the purchase time. The starting harvest maps those pictures to existing ingredients. Replanting switches the selected billboard to the new material’s world art. The purchase premium is 2,000 gold per distinct built-in bed, including each satellite field. Older purchases retain their recorded price. Explicit listings retain their price.
+Built-in beds retain Daggerfall's authored pictures and begin growing from the purchase time. The starting harvest maps those pictures to existing ingredients. Replanting switches the selected billboard to the new material’s world art.
+
+Each harvestable soil spot sold with a farmhouse adds 500 gold to the house's base price, up to a total of 500,000 gold. The count includes plants at the house and in its outlying fields. For example, The Shust Farmstead has a base price of 83,900 gold and 68 spots in the classic layout, bringing its purchase price to 117,900 gold. Explicit listings take precedence. Resale refunds use the price actually paid.
 
 ## Gathering and lake fishing
 

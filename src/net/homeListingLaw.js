@@ -63,7 +63,8 @@ export const homeGroundPrice = (mapId, key, price, ground, townBlocks, layout = 
   const listing = homeListingOf(mapId, key, _rows, layout);
   if (listing?.price == null) {
     const farm = farmProperty(mapId, key, layout);
-    return farm && price === farm.price ? farm.base : price;
+    // Crop premiums can change between purchases. Interior ground is valued at the house's base price.
+    return farm ? Math.min(farm.base, price) : price;
   }
   const law = homeOnlinePrice(/** @type {number} */ (ground), /** @type {number} */ (townBlocks));
   return law <= price ? law : price;

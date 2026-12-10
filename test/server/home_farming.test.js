@@ -10,6 +10,29 @@ const DAY_S = 86_400;
 const apple = { group: 'UselessItems2', templateIndex: 1608, stackCount: 3 };
 const rose = { group: 'PlantIngredients1', templateIndex: 19, stackCount: 1 };
 
+test('a farmhouse claim charges the capped spot price and refuses stale or above-cap quotes', async () => {
+  const { call, env, seated } = await standService();
+  const owner = await seated('Landowner', { save: { name: 'Landowner', level: 9, goldPieces: 600_000, items: [] } });
+  const claim = (price) =>
+    call(
+      '/v1/homes/claim',
+      {
+        mapId: 39204823,
+        buildingKey: 65792,
+        layout: 'beautiful-villages@1.4.2',
+        region: 0,
+        character: owner.character,
+        realm: owner.at(),
+        price,
+      },
+      owner.secret,
+    );
+  assert.equal((await claim(142_200)).body.error, 'home-update');
+  assert.equal((await claim(500_100)).body.error, 'home-update');
+  assert.equal((await claim(500_000)).status, 200);
+  assert.equal(recordOf(env, owner.character).goldPieces, 100_000);
+});
+
 test('plant one carried item at the chosen spot, replace it permanently, and regrow after repeated picks', async (t) => {
   let now = T0;
   t.mock.method(Date, 'now', () => now * 1000);
