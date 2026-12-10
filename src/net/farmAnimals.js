@@ -32,11 +32,22 @@ export function farmSpecies(archive, record) {
   return null;
 }
 
+// Coincident sprites of the same species keep separate harvests. Other sprites can be skipped or reordered.
+export function livestockAddress(x, z, seen) {
+  const at = Math.round(x * 100) + ',' + Math.round(z * 100);
+  const count = seen.get(at) ?? 0;
+  seen.set(at, count + 1);
+  return count ? at + '#' + count : at;
+}
+
 export function animalAt(profile, plots, slot, plant) {
   if (!Number.isSafeInteger(plant) || plant < 0) return null;
   if (slot === 'stock') return plots.stock?.[plant]?.species ?? null;
-  for (const [species, locations] of Object.entries(profile?.animals ?? {}))
-    if (slot === 'animal-' + species && plant < locations.length) return species;
+  for (const [species, locations] of Object.entries(profile?.animals ?? {})) {
+    if (slot !== 'animal-' + species) continue;
+    const numbers = profile.numbers?.[species];
+    if (numbers ? numbers.includes(plant) : plant < locations.length) return species;
+  }
   return null;
 }
 

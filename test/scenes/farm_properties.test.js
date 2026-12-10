@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { farmTown, farmProperty, farmBeds, farmRects, inField, canPlant } from '../../src/net/farmLaw.js';
 import { homeListedPrice, homeGroundPrice } from '../../src/net/homeListingLaw.js';
-import { blockCrops, cropPicture, drawGardenBeds } from '../../src/scenes/farmPlots.js';
+import { pastureOwner } from '../../tools/farmFieldOwnership.mjs';
+import { animalAt } from '../../src/net/farmAnimals.js';
+import { blockCrops, blockLivestock, cropPicture, drawGardenBeds } from '../../src/scenes/farmPlots.js';
 import { lotOfFrame, yardWhyNot } from '../../src/scenes/homeYards.js';
 import { decorYardPlaceOf } from '../../src/net/decorLaw.js';
 import survey from '../../src/net/farmProperties.json' with { type: 'json' };
@@ -306,4 +308,38 @@ test('farm soil swaps immediately on harvest, reskin and regrowth, leaving sheep
   releaseFarmSoil(pixel, renderer);
   assert.equal(pixel.models.length, 0);
   assert.equal(uploads, frees);
+});
+
+test('pasture ownership uses the closest reachable footprint, an intervening boundary and a one-block range', () => {
+  const house = (key, box) => ({ key, box, rects: [box], mill: false });
+  const west = house(1, [0, 0, 4, 4]),
+    east = house(2, [20, 0, 24, 4]);
+  const houses = [west, east],
+    eastWall = { owner: east, rect: east.box };
+  const owner = (x, z, barriers = []) => pastureOwner(x, z, houses, [eastWall, ...barriers])?.house;
+  assert.equal(owner(9, 2), west);
+  assert.equal(owner(12, 2), west);
+  assert.equal(owner(15, 2), east);
+  assert.equal(owner(9, 2, [{ rect: [6, -8, 7, 8] }]), east);
+  assert.equal(owner(9, 2, [{ rect: [6, -8, 7, 8] }, { rect: [16, -8, 17, 8] }]), undefined);
+  assert.equal(owner(200, 0), undefined);
+});
+
+test('an animal across a block boundary keeps its owning deed, sprite position and saved harvest number', () => {
+  const profile = {
+    animals: { sheep: [[27, 4]] },
+    sources: { sheep: [[1, 0, 'PASTURE.RMB', '500,0']] },
+    numbers: { sheep: [3] },
+  };
+  const town = new Map([[1 << 24, profile]]);
+  const targets = new Map();
+  const visit = blockLivestock(9, { x: 1, y: 0, blockName: 'PASTURE.RMB' }, town, targets);
+  const sheep = { archive: 10010, record: 16 };
+  assert.equal(visit({ ...sheep, x: 4, z: 0 }, 4, 0, 0), null);
+  const n = visit({ ...sheep, x: 5, z: 0 }, 5, 0, 0);
+  assert.deepEqual([n.bk, n.slot, n.plant], [1 << 24, 'animal-sheep', 3]);
+  assert.equal(animalAt(profile, {}, n.slot, n.plant), 'sheep');
+  assert.equal(animalAt(profile, {}, n.slot, 0), null);
+  assert.equal(blockLivestock(9, { x: 0, y: 0 }, town, targets), null);
+  assert.equal(blockLivestock(9, { x: 1, y: 0, blockName: 'SHOP.RMB' }, town, targets), null);
 });

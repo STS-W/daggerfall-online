@@ -1,5 +1,8 @@
 import { DEFAULT_ACTIVATION_DISTANCE } from '../src/player/activate.js';
 
+import { RMB_SIDE } from '../src/world/locationLayout.js';
+import { segmentHitsRect } from '../src/world/road/roadClearance.js';
+
 export const FARM_FIELD_MARGIN = DEFAULT_ACTIVATION_DISTANCE;
 
 // Compare a field's centre with the actual building footprints in town metres.
@@ -24,6 +27,59 @@ export function nearestFieldOwner(rect, owners) {
       best = owner;
       nearest = d;
     }
+  }
+  return best;
+}
+
+const clamp = (v, l, h) => Math.max(l, Math.min(v, h));
+
+// The nearest point on the house's actual footprint must have a clear line to the animal.
+// The one-block reach keeps an isolated herd outside distant yards.
+export function pastureOwner(x, z, houses, barriers) {
+  let best = null,
+    distance = RMB_SIDE ** 2;
+  for (const house of houses) {
+    const [x0, z0, x1, z1] = house.box;
+    if (Math.max(x0 - x, 0, x - x1) ** 2 + Math.max(z0 - z, 0, z - z1) ** 2 > distance) continue;
+    let d = Infinity,
+      ax,
+      az;
+    for (const [l, t, r, b] of house.rects) {
+      const px = clamp(x, l, r),
+        pz = clamp(z, t, b),
+        cost = (px - x) ** 2 + (pz - z) ** 2;
+      if (cost < d) {
+        d = cost;
+        ax = px;
+        az = pz;
+      }
+    }
+    if (
+      d > distance ||
+      (d === distance &&
+        best &&
+        (Number(house.mill) > Number(best.house.mill) ||
+          (house.mill === best.house.mill && house.key >= best.house.key)))
+    )
+      continue;
+    const left = Math.min(ax, x),
+      right = Math.max(ax, x),
+      top = Math.min(az, z),
+      bottom = Math.max(az, z);
+    if (
+      barriers.some(
+        ({ owner, rect: r }) =>
+          owner !== house &&
+          r[0] <= right &&
+          r[2] >= left &&
+          r[1] <= bottom &&
+          r[3] >= top &&
+          segmentHitsRect(ax, az, x, z, ...r),
+      )
+    )
+      continue;
+    best = { house, ax, az };
+    distance = d;
   }
   return best;
 }
@@ -62,4 +118,19 @@ export function mergeRanges(segments) {
     else merged.push([start, end]);
   }
   return merged;
+}
+
+// Many deeds share the same ground relative to the house. Store each rectangle once.
+export function packFarmShapes(shapes) {
+  const rects = [],
+    ids = new Map();
+  function index(rect) {
+    const key = rect.join(',');
+    if (!ids.has(key)) {
+      ids.set(key, rects.length);
+      rects.push(rect);
+    }
+    return ids.get(key);
+  }
+  return { shapes: shapes.map((shape) => shape.map(index)), rects };
 }

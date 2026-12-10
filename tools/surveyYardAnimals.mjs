@@ -1,10 +1,9 @@
-// Associate authored town animals with the closest building footprint. A normal yard
-// keeps its six-metre margin. Farmhouse pens extend the farmhouse's yard.
-import { dfMeshToModel, GLOBAL_SCALE } from '../src/world/meshReader.js';
+// Recover harvest numbers from previous releases so unchanged animals keep their cooldowns.
+import { dfMeshToModel } from '../src/world/meshReader.js';
 import { localAabb, transformedAabb } from '../src/render/frustum.js';
 import { collectBlockFlats, collectMiscFlats } from '../src/world/rmbFlats.js';
 import { layoutRmbBlock } from '../src/world/rmbLayout.js';
-import { homeCandidate, homeFootprintM2 } from '../src/systems/online/onlineHomes.js';
+import { homeCandidate } from '../src/systems/online/onlineHomes.js';
 import { farmSpecies } from '../src/net/farmAnimals.js';
 import { YARD_MARGIN } from '../src/scenes/homeYards.js';
 
@@ -24,8 +23,7 @@ export function surveyYardAnimals(blocks, arch) {
         return [];
       const model = layoutRmbBlock(df).models.find((m) => m.recordIndex === record && m.modelIdNum !== 41600);
       if (!model) return [];
-      const animals = {},
-        bounds = [];
+      const animals = {};
       const round = (v) => Math.round(v * 100) / 100;
       for (const f of collectMiscFlats(df)) {
         const species = farmSpecies(f.archive, f.record);
@@ -33,10 +31,8 @@ export function surveyYardAnimals(blocks, arch) {
         const x = f.x - model.recordAt[0],
           z = f.z - model.recordAt[2];
         (animals[species] ??= []).push([round(x), round(z)]);
-        bounds.push([x - 2, z - 2, x + 2, z + 2].map(round));
       }
-      const ground = homeFootprintM2(arch.getMesh(arch.getRecordIndex(model.modelIdNum))?.size, GLOBAL_SCALE);
-      return ground && bounds.length ? [{ block: name, record, ground, animals, bounds }] : [];
+      return [{ record, animals }];
     }
     const flats = collectBlockFlats(df, 0).filter((f) => farmSpecies(f.archive, f.record));
     if (!flats.length) return [];
@@ -55,11 +51,9 @@ export function surveyYardAnimals(blocks, arch) {
       if (!box) continue;
       const b = buildings.get(m.recordIndex) ?? {
         record: m.recordIndex,
-        ground: homeFootprintM2(arch.getMesh(arch.getRecordIndex(m.modelIdNum))?.size, GLOBAL_SCALE),
         at: m.recordAt,
         boxes: [],
         animals: {},
-        addresses: {},
       };
       b.boxes.push(transformedAabb(box, m.matrix));
       buildings.set(m.recordIndex, b);
@@ -87,13 +81,12 @@ export function surveyYardAnimals(blocks, arch) {
         !homeCandidate({ ...r.fldHeader.buildingDataList[i], buildingKey: 1 })
       )
         continue;
-      const { at, animals, addresses } = nearest;
+      const { at, animals } = nearest;
       (animals[species] ??= []).push([f.x - at[0], f.z - at[2]].map((v) => Math.round(100 * v) / 100));
-      (addresses[species] ??= []).push([f.x, f.z].map((v) => Math.round(v * 100)).join(','));
     }
     return [...buildings.values()]
       .filter((b) => Object.keys(b.animals).length)
-      .map(({ record, animals, addresses, ground }) => ({ block: name, record, animals, addresses, ground }));
+      .map(({ record, animals }) => ({ record, animals }));
   }
   return (name) => {
     if (!cache.has(name)) cache.set(name, survey(name));

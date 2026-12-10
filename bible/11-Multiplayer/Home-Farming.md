@@ -25,7 +25,11 @@ Aim at an animal in your own yard with a usable Skinning Knife in your pack. Com
 | Sheep | One Rawhide and one Meat |
 | Chicken | One Meat and one Egg |
 
-Only animals already present on the lot are initially available. In Northmoor's Vanpath, Beautiful Villages places sheep art in residential block `RESIAS04.RMB`. The sheep within the normal home yard belongs to building record 0. Owners can select a species in **Decorate**, adjust its preview and confirm the purchase for 200 gold. Moving a purchased animal is free and preserves its respawn time. Rawhide uses the former Boar Hide item and works in its existing recipes. Purchased animals have the same yields and respawn interval as existing ones.
+Each outdoor livestock spawn belongs to the nearest eligible home with a clear line from its footprint, up to one town block (102.4 metres) away. The home and animal can stand on different blocks. Roads, open water, other buildings, fences and town walls can separate an animal from a house. The yard extends across the accessible pasture between the house and its animals. Animals that serve as town NPCs are excluded from the pasture and its price.
+
+In Northmoor's Vanpath, Beautiful Villages places 73 sheep behind the two houses on `RESIAS04.RMB`. Building record 0 owns 38 sheep and record 1 owns 35. The two pigs beyond the pasture fence are outside both properties.
+
+Owners can select a species in **Decorate**, adjust its preview and confirm the purchase for 200 gold. Moving a purchased animal is free and preserves its respawn time. Rawhide uses the former Boar Hide item and works in its existing recipes. Purchased animals have the same yields and respawn interval as existing ones.
 
 ## Identifying land and crops
 

@@ -280,6 +280,19 @@ test('the surveyed field admits its owner across a painted path and gates the in
   assert.equal(w.yards.personalYardAt([18, 0, 10], parcel), null);
 });
 
+test('pasture ground grants personal yard access up to a painted road', () => {
+  const w = world();
+  const parcel = { map: 7, bk: 300 };
+  Object.assign(w.homeFrames.get(300), { fields: [[9, -4, 26, 4]], cropFields: [] });
+  const pixel = w.built.get('0,0');
+  pixel.tilemapBytes = new Uint8Array(128 * 128);
+  pixel.paths = new Uint8Array(128 * 128);
+  w.yards.frame({ dt: 1, cam, overlayUp: false });
+  assert.equal(w.yards.personalYardAt([23, 0, 10], parcel)?.bk, 300);
+  pixel.paths[128 + 3] = 1;
+  assert.equal(w.yards.personalYardAt([23, 0, 10], parcel), null);
+});
+
 test('a garden opens the furniture preview and saves the adjusted mounds only on confirmation', async () => {
   const sent = [];
   const w = world({

@@ -399,8 +399,8 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
     layout = 'beautiful-villages@1.4.2';
   const profile = farmProperty(mapId, buildingKey, layout);
   assert.equal(profile.block, 'RESIAS04.RMB');
-  assert.equal(profile.animals.sheep.length, 1);
-  assert.equal(profile.price, profile.base + 200);
+  assert.equal(profile.animals.sheep.length, 38);
+  assert.equal(profile.price, profile.base + 38 * 200);
   assert.equal(farmProperty(mapId, buildingKey), null);
   const { character, status } = await seatHome(owner, { mapId, buildingKey, layout, region: 32, price: profile.price });
   assert.equal(status, 200);
@@ -408,7 +408,37 @@ test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried kn
     call('/v1/homes/farm', { mapId, buildingKey, character, realm: realmAt(env, character), ...body }, owner.secret);
   const skin = { action: 'skin', slot: 'animal-sheep', plant: 0, ready: 0 };
   assert.equal((await act(skin)).body.error, 'farm-knife');
-  assert.equal((await act({ ...skin, plant: 1 })).body.error, 'bad-animal');
+  assert.equal((await act({ ...skin, plant: 38 })).body.error, 'bad-animal');
+  const neighboringKey = buildingKey + 1;
+  const pasture = farmProperty(mapId, neighboringKey, layout);
+  assert.equal(pasture.price, pasture.base + 35 * 200);
+  const neighbor = await seatHome(other, {
+    mapId,
+    buildingKey: neighboringKey,
+    layout,
+    region: 32,
+    price: pasture.price,
+  });
+  assert.equal(neighbor.status, 200);
+  assert.equal((await act({ ...skin, buildingKey: neighboringKey })).body.error, 'no-home');
+  const neighborSave = recordOf(env, neighbor.character);
+  layRecord(env, neighbor.character, {
+    ...neighborSave,
+    items: [{ group: 'UselessItems2', templateIndex: 603, currentCondition: 2 }],
+  });
+  const theirSheep = await call(
+    '/v1/homes/farm',
+    {
+      ...skin,
+      plant: 34,
+      mapId,
+      buildingKey: neighboringKey,
+      character: neighbor.character,
+      realm: realmAt(env, neighbor.character),
+    },
+    other.secret,
+  );
+  assert.equal(theirSheep.body.material, 'hide:boar');
   const save = recordOf(env, character);
   layRecord(env, character, { ...save, items: [{ group: 'UselessItems2', templateIndex: 603, currentCondition: 3 }] });
   const first = (await act(skin)).body;

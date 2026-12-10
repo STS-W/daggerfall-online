@@ -157,7 +157,7 @@ test('AUDIT TAMRIEL-WIDE A1: an Imperial City house\'s lot is never grown round 
   assert.deepEqual(terraced.lot, terraced.house, 'a terraced house: its lot the door\'s own box');
   for (let x = -10; x <= 10; x += 0.5) for (let z = -10; z <= 10; z += 0.5) assert.ok(yardWhyNot([x, 0, z], terraced), `nothing places at ${x},${z}`);
   const pb = readFileSync(new URL('../../../src/scenes/pixelBuild.js', import.meta.url), 'utf8');
-  assert.match(pb, /parts: \[\[cpu, local\]\], terraced: isFabricDoorId\(placed\.modelIdNum\), block: b\.blockName, record: placed\.recordIndex, fields: farmRects\(farms\?\.get\(homeKey\)\) \}\);/, 'the frame marked by its door model');   // PIN MOVED (IC-BACKYARD): and its block and record
+  assert.match(pb, /parts: \[\[cpu, local\]\], terraced: isFabricDoorId\(placed\.modelIdNum\), block: b\.blockName, record: placed\.recordIndex, fields: farmRects\(farms\?\.get\(homeKey\)\), cropFields: farmCropRects\(farms\?\.get\(homeKey\)\) \}\);/, 'the frame marked by its door model');   // PIN MOVED (IC-BACKYARD): and its block and record
 });
 
 test('AUDIT TAMRIEL-WIDE II W1: a piece an owner set down by an Imperial City house before its lot shrank is drawn, and its owner at the door opens the decorator to take it back - as at a Bay house (mutant: a terraced house\'s lot none)', async () => {

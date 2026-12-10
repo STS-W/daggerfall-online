@@ -1,4 +1,4 @@
-// Run with ARENA2_PATH set. Only property identifiers, crop records and prices leave the survey.
+// Run with ARENA2_PATH set to rebuild property boundaries, harvestable spawns and purchase prices.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -8,14 +8,11 @@ import { Arch3dFile } from '../src/formats/arch3dFile.js';
 import * as W from '../src/formats/worldData/worldDataReplacement.js';
 import { openWorldDataPack } from '../src/formats/worldData/worldDataPack.js';
 import { setValue } from '../src/systems/settings/settings.js';
-import { makeBuildingKey } from '../src/systems/talk/talkTopics.js';
+import { homeListings } from '../src/net/homeListingLaw.js';
+import { packFarmShapes } from './farmFieldOwnership.mjs';
 import { surveyResidentialFields } from './surveyResidentialFields.mjs';
-import { surveyYardAnimals } from './surveyYardAnimals.mjs';
-import { LIVESTOCK_PRICE } from '../src/net/farmAnimals.js';
-import { homeListedOff } from '../src/net/homeListingLaw.js';
 import { installTownStandIns } from '../src/world/townStandIns.js';
 import { loadWorldAtlas, rolledPlacesPastBay } from './atlasMeasure.mjs';
-import { homeOnlinePrice } from '../src/net/homeLaw.js';
 
 const bytes = (name) => new Uint8Array(readFileSync(join(process.env.ARENA2_PATH, name)));
 const arch = new Arch3dFile();
@@ -66,7 +63,6 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
     W.registerWorldDataPack(openWorldDataPack(pack, { blocks }), () => true, { priority: i + 1 });
   }
   W.quietLocationOverrides(true);
-  const stockIn = surveyYardAnimals(blocks, arch);
   const assignFields = surveyResidentialFields(blocks, arch, townPacks);
   const shapeOf = (bounds) => {
     const key = JSON.stringify(bounds);
@@ -78,29 +74,18 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
   };
   const layout = vendors.join('+') || null;
   const layoutName = vendors.slice().sort().join('+') || 'classic';
+  const grids = new Map();
+  const curated = new Set(
+    homeListings()
+      .filter((row) => row.sale === false)
+      .map((row) => row.map),
+  );
   function surveyTown(ext, map) {
+    const signature = JSON.stringify([ext.width, ext.blockNames, curated.has(map) ? map : null]);
+    if (grids.has(signature)) return grids.get(signature);
     const town = [];
-    for (const [i, raw] of ext.blockNames.entries())
-      for (const b of stockIn(blocks.checkName(raw))) {
-        const key = makeBuildingKey(i % ext.width, Math.floor(i / ext.width), b.record);
-        if (homeListedOff(map, key, undefined, layout)) continue;
-        const { ground, bounds, ...stock } = b;
-        const base = homeOnlinePrice(ground, ext.width * ext.height);
-        const spawns = Object.values(stock.animals).reduce((n, positions) => n + positions.length, 0);
-        town.push([
-          key,
-          intern({
-            ...stock,
-            crops: [],
-            fields: [],
-            sizes: [],
-            shape: bounds?.length ? shapeOf(bounds) : null,
-            base,
-            price: Math.min(500_000, base + LIVESTOCK_PRICE * spawns),
-          }),
-        ]);
-      }
-    assignFields(ext, town, { profiles, shapes, shapeOf, intern, map, layout });
+    assignFields(ext, town, { shapeOf, intern, map, layout });
+    grids.set(signature, town);
     return town;
   }
   const groups = new Map(),
@@ -145,5 +130,5 @@ for (const name of Object.keys(layouts)) {
 }
 writeFileSync(
   'src/net/farmProperties.json',
-  JSON.stringify({ profiles, layouts, shapes, provinces, provincialLayouts }) + '\n',
+  JSON.stringify({ profiles, layouts, ...packFarmShapes(shapes), provinces, provincialLayouts }) + '\n',
 );

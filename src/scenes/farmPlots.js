@@ -1,9 +1,10 @@
-import { FARM_ANIMALS, farmSpecies } from '../net/farmAnimals.js';
+import { FARM_ANIMALS, farmSpecies, livestockAddress } from '../net/farmAnimals.js';
 import { herbPicture } from '../world/herbPicture.js';
 import { keyTemplate } from '../net/professionLaw.js';
 import { homeDecorShownHere } from '../systems/online/homeMute.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { farmTown, farmHasSpot, canPlant, GARDEN_SLOTS, posedSpots } from '../net/farmLaw.js';
+import { homeKeyCell } from '../net/homeListingLaw.js';
 import { makeBuildingKey } from '../systems/talk/talkTopics.js';
 
 export function cropPicture(material) {
@@ -65,27 +66,36 @@ export function nearbyCrops(entry, feet, tr) {
   return out;
 }
 
-export function blockLivestock(map, block, town, index) {
-  const stock = [],
-    counts = {};
-  for (const [key, farm] of town ?? []) {
-    const record = farm.record ?? (farm.block.endsWith('00.RMB') ? 6 : 0);
-    if (farm.block === block.blockName && makeBuildingKey(block.x, block.y, record) === key && farm.animals)
-      stock.push([key, farm]);
+// A sprite's source block and position identify it even when its deed is in another block.
+const livestockByTown = new WeakMap();
+function livestockByBlock(town) {
+  if (livestockByTown.has(town)) return livestockByTown.get(town);
+  const blocks = new Map();
+  for (const [key, profile] of town) {
+    const [x, y] = homeKeyCell(key);
+    for (const [species, sources] of Object.entries(profile.sources ?? {})) {
+      for (const [i, source] of sources.entries()) {
+        const [dx, dy, name, address] = Array.isArray(source) ? source : [0, 0, profile.block, source];
+        const cell = (x + dx) * 8 + y + dy;
+        if (!blocks.has(cell)) blocks.set(cell, { name, stock: new Map() });
+        blocks.get(cell).stock.set(species + ':' + address, { key, plant: profile.numbers?.[species]?.[i] ?? i });
+      }
+    }
   }
-  if (!stock.length) return null;
+  livestockByTown.set(town, blocks);
+  return blocks;
+}
+
+export function blockLivestock(map, block, town, index) {
+  const source = town && livestockByBlock(town).get(block.x * 8 + block.y);
+  if (!source || source.name !== block.blockName) return null;
+  const seen = {};
   return (flat, x, y, z) => {
     const species = farmSpecies(flat.archive, flat.record);
-    if (!species) return null;
-    const address = Math.round(flat.x * 100) + ',' + Math.round(flat.z * 100);
-    const ordinal = counts[species] ?? 0;
-    counts[species] = ordinal + 1;
-    for (const [key, farm] of stock) {
-      const plant = farm.addresses ? (farm.addresses[species]?.indexOf(address) ?? -1) : ordinal;
-      if (plant >= 0 && plant < (farm.animals[species]?.length ?? 0))
-        return addTarget(index, map, key, 'animal-' + species, plant, x, y, z, species);
-    }
-    return null;
+    if (!species || flat.factionID) return null;
+    const address = livestockAddress(flat.x, flat.z, (seen[species] ??= new Map()));
+    const owner = source.stock.get(species + ':' + address);
+    return owner ? addTarget(index, map, owner.key, 'animal-' + species, owner.plant, x, y, z, species) : null;
   };
 }
 

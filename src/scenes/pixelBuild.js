@@ -38,7 +38,7 @@ import { refreshFarmPixel } from './farmSoil.js';
 import { gardenMound, SOIL_TEXTURE } from './gardenMound.js';
 import { tagFarmCenter, farmCenter, registerFarmBatch } from './farmVisibility.js';
 import { blockLivestock, blockCrops, drawGardenBeds, plantSignature } from './farmPlots.js';
-import { farmTown, farmRects } from '../net/farmLaw.js';
+import { farmTown, farmRects, farmCropRects } from '../net/farmLaw.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { lotOfFrame, footGroundAt, footRectsAt, modelFootParts } from './homeYards.js';
 import { FOREST_HIDDEN_LOCATION_TYPES, populatesWanderingNpcs, tamrielLandsOn } from './shared.js';
@@ -644,7 +644,7 @@ export function createPixelBuild(host) {
             const rects = footRectsAt(modelFeetOf(placed.modelIdNum, cpu), local);   // FB1009 HOME-FOOT: the ground its faces cover, never its box
             const ground = footGroundAt(modelFootParts(cpu.positions, cpu.indices), local);   // WALL-TOUCH, YARD-DECK: its walls' lines and flat roofs
             const f = pixelHomeFrames.get(homeKey);
-            if (!f && at) pixelHomeFrames.set(homeKey, { at, box: [...box], rects, grounds: [ground], type: bd?.buildingType ?? null, faction: bd?.factionId ?? 0, parts: [[cpu, local]], terraced: isFabricDoorId(placed.modelIdNum), block: b.blockName, record: placed.recordIndex, fields: farmRects(farms?.get(homeKey)) });   // AUDIT RPT1026 J2: its models (hallBanners.js wallBehind); IC-BACKYARD: its block and record, its yard's
+            if (!f && at) pixelHomeFrames.set(homeKey, { at, box: [...box], rects, grounds: [ground], type: bd?.buildingType ?? null, faction: bd?.factionId ?? 0, parts: [[cpu, local]], terraced: isFabricDoorId(placed.modelIdNum), block: b.blockName, record: placed.recordIndex, fields: farmRects(farms?.get(homeKey)), cropFields: farmCropRects(farms?.get(homeKey)) });   // AUDIT RPT1026 J2: its models (hallBanners.js wallBehind); IC-BACKYARD: its block and record, its yard's
             else if (f) { for (let i = 0; i < 3; i++) { f.box[i] = Math.min(f.box[i], box[i]); f.box[i + 3] = Math.max(f.box[i + 3], box[i + 3]); } f.rects.push(...rects); f.grounds?.push(ground); f.parts?.push([cpu, local]); }
           }
           const homeRow = homeKey != null ? townHomes?.get(homeKey) ?? null : null;

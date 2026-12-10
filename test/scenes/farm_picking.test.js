@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { farmCropKind } from '../../src/scenes/farmCropHost.js';
-import { blockCrops, drawGardenBeds, nearbyCrops } from '../../src/scenes/farmPlots.js';
+import { blockCrops, blockLivestock, drawGardenBeds, nearbyCrops } from '../../src/scenes/farmPlots.js';
 import { farmTown, farmPlantCount, farmBeds, farmHasSpot, farmRects, inField } from '../../src/net/farmLaw.js';
 import { createGatherHost } from '../../src/scenes/gatherHost.js';
+import { animalAt, farmSpecies } from '../../src/net/farmAnimals.js';
 import { SKINNING_KNIFE } from '../../src/net/professionLaw.js';
 import { FT, FORAGING_GROUP } from '../../src/systems/foraging/foragingLaw.js';
 import { setForagingHost, createForagingItem } from '../../src/systems/foraging/foragingInstall.js';
@@ -383,5 +384,102 @@ test(
           'largest field has 484 independently reachable models',
         );
     }
+  },
+);
+
+test(
+  'Vanpath assigns every pasture sheep to one of the two homes and leaves the pigs across the fence',
+  { skip: !HAS_ARENA2 },
+  async () => {
+    const { maps, blocks } = await bootDoor({ packs: true, arena: false });
+    const region = maps.getRegion(32);
+    const loc = maps.getLocation(32, region.mapNameLookup.get('Vanpath'));
+    const block = layoutLocation(loc, maps, blocks, { enhanced: true }).blocks.find(
+      (b) => b.blockName === 'RESIAS04.RMB',
+    );
+    const frames = block.layout.models.filter((m) => m.recordIndex === 0 || m.recordIndex === 1);
+    const map = loc.mapTableData.mapId;
+    for (const layout of ['beautiful-villages', 'beautiful-cities+beautiful-villages']) {
+      const town = farmTown(map, layout);
+      const index = new Map();
+      const visit = blockLivestock(map, block, town, index);
+      const seen = new Set(),
+        sheep = [0, 0];
+      let pigs = 0,
+        previousSheep;
+      for (const f of collectBlockFlats(block.dfBlock, 504)) {
+        const target = visit(f, f.x, f.y, f.z);
+        const species = farmSpecies(f.archive, f.record);
+        if (species === 'pig') {
+          pigs++;
+          assert.equal(target, null);
+        }
+        if (species !== 'sheep') continue;
+        assert.ok(target);
+        assert.ok(!seen.has(target.key));
+        seen.add(target.key);
+        const profile = town.get(target.bk);
+        sheep[profile.record]++;
+        const at = frames.find((m) => m.recordIndex === profile.record).recordAt;
+        assert.equal(animalAt(profile, {}, target.slot, target.plant), species);
+        assert.ok(inField(farmRects(profile), f.x - at[0], f.z - at[2]), target.key);
+        const other = town.get(65536 + 1 - profile.record);
+        const next = frames.find((m) => m.recordIndex === other.record).recordAt;
+        assert.equal(inField(farmRects(other), f.x - next[0], f.z - next[2]), false, 'one deed per sheep');
+        if (target.bk === 65536 && target.plant === 0) previousSheep = [Math.round(f.x * 100), Math.round(f.z * 100)];
+      }
+      assert.deepEqual(sheep, [38, 35]);
+      assert.equal(pigs, 2);
+      assert.deepEqual(previousSheep, [2045, 6013], 'the same sheep keeps its saved timer');
+      for (const [record, z] of [
+        [0, 70],
+        [1, 30],
+      ]) {
+        const ours = town.get(65536 + record),
+          other = town.get(65536 + 1 - record);
+        const at = frames.find((m) => m.recordIndex === record).recordAt;
+        const next = frames.find((m) => m.recordIndex !== record).recordAt;
+        assert.ok(inField(farmRects(ours), 50 - at[0], z - at[2]), 'open pasture between the home and its sheep');
+        assert.equal(
+          inField(farmRects(other), 50 - next[0], z - next[2]),
+          false,
+          'the other deed ends at its part of the pasture',
+        );
+        assert.equal(inField(farmRects(ours), 98 - at[0], 21 - at[2]), false, 'past the fence');
+      }
+    }
+  },
+);
+
+test(
+  'the Gold Huntsman Tavern charges for the one pasture pig among its faction-owned animal sprites',
+  { skip: !HAS_ARENA2 },
+  async () => {
+    const { maps, blocks } = await bootDoor({ packs: true, arena: false });
+    const loc = maps.getLocation(1, maps.getRegion(1).mapNameLookup.get('The Gold Huntsman Tavern'));
+    const map = loc.mapTableData.mapId;
+    const block = layoutLocation(loc, maps, blocks, { enhanced: true }).blocks[0];
+    const town = farmTown(map, 'beautiful-villages');
+    const visit = blockLivestock(map, block, town, new Map());
+    let actors = 0,
+      stock = 0;
+    for (const flat of collectBlockFlats(block.dfBlock, 504)) {
+      if (!farmSpecies(flat.archive, flat.record)) continue;
+      const animal = visit(flat, flat.x, flat.y, flat.z);
+      if (flat.factionID) {
+        actors++;
+        assert.equal(animal, null);
+      } else {
+        stock++;
+        assert.deepEqual([animal.bk, animal.species], [2, 'pig']);
+      }
+    }
+    assert.deepEqual([actors, stock], [5, 1]);
+    const count = [...town.values()]
+      .flatMap((p) => Object.values(p.animals))
+      .reduce((total, points) => total + points.length, 0);
+    assert.equal(count, 1);
+    const deed = town.get(2);
+    assert.equal(deed.price, deed.base + 200);
   },
 );

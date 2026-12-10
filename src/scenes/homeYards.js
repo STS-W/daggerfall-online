@@ -480,7 +480,7 @@ export function yardLot(origin, box, margin = YARD_MARGIN, rects = null, frame =
 export function lotOfFrame(frame) {
   if (frame?.fields?.length) {
     const base = yardLot(frame.at, frame.box, YARD_MARGIN, frame.rects, frame);
-    return base && { ...base, fields: frame.fields };
+    return base && { ...base, fields: frame.fields, cropFields: frame.cropFields ?? frame.fields };
   }
   if (!frame?.terraced) return yardLot(frame.at, frame.box, YARD_MARGIN, frame.rects, frame);
   const door = yardLot(frame.at, frame.box, 0), yard = door ? fabricBackyardOf(frame.block, frame.record) : null;
@@ -1178,7 +1178,7 @@ export function createHomeYards(deps) {
         const candidate = yardContext(y, home);
         // Authored crop rows can cross painted path tiles. Building footprints still exclude indoor ground.
         const field = inField(candidate.lot.fields,x,z);
-        if (yardWhyNot([x, candidate.lot.y, z], candidate.lot, candidate.others, [], field ? [] : candidate.roads, field ? [] : candidate.lines)) continue;
+        if (yardWhyNot([x, candidate.lot.y, z], candidate.lot, candidate.others, [], inField(candidate.lot.cropFields,x,z) ? [] : candidate.roads, field ? [] : candidate.lines)) continue;
         best = candidate;
       } else best = { y, home };
       bestRank = rank;

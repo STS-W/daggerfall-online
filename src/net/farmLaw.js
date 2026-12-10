@@ -128,7 +128,20 @@ export function publicFarmView(savedPlots, savedPicks, now) {
   };
 }
 
-export const farmRects = (profile) => (profile ? survey.shapes[profile.shape] : null);
+const yardShapes = new Map();
+export function farmRects(profile) {
+  if (!profile) return null;
+  const id = profile.shape;
+  if (!yardShapes.has(id))
+    yardShapes.set(
+      id,
+      survey.shapes[id]?.map((i) => survey.rects[i]),
+    );
+  return yardShapes.get(id);
+}
+// Only authored crop rows can be harvested while standing on a painted path through the field.
+export const farmCropRects = (profile) =>
+  profile?.cropBounds == null ? farmRects(profile) : farmRects(profile)?.slice(0, profile.cropBounds);
 export const inField = (rects, x, z, pad = 0) =>
   rects?.some(([x0, z0, x1, z1]) => x >= x0 - pad && z >= z0 - pad && x <= x1 + pad && z <= z1 + pad) ?? false;
 
