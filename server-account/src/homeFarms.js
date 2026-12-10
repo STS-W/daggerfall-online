@@ -1,6 +1,8 @@
 import {
   farmProperty,
   gardenOffsetOk,
+  gardenSpots,
+  SOIL_RADIUS,
   GARDEN_SLOTS,
   farmBeds,
   farmSpot,
@@ -8,8 +10,10 @@ import {
   canPlant,
   farmGrowDays,
   farmYield,
-  farmPlantCount,
+  farmHasSpot,
 } from '../../src/net/farmLaw.js';
+import { livestockRoom } from '../../src/net/farmAnimals.js';
+import { tendLivestock } from './homeLivestock.js';
 import { LOOSE_ORIGIN } from '../../src/net/bagLaw.js';
 import { STORES_MAX, tierOpen, herbXpTier, harvestXp, PROF_XP_MAX } from '../../src/net/professionLaw.js';
 import { material as materialOf } from '../../src/net/nodeLaw.js';
@@ -38,11 +42,12 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   const { mapId, buildingKey, character, action, slot, material, revision } = body ?? {};
   if (!homeMapIdOk(mapId) || !homeBuildingKeyOk(buildingKey) || !REALM_ID_RE.test(character))
     return { error: 'bad-home' };
-  const side = action === 'plant' ? await realmActFirst(db, player.id, character, body.realm) : null;
+  const writesRecord = ['plant', 'skin', 'buy-animal'].includes(action);
+  const side = writesRecord ? await realmActFirst(db, player.id, character, body.realm) : null;
   if (side?.error) return side;
-  if (action === 'plant' && !side?.at) return { error: 'realm-needed' };
+  if (writesRecord && !side?.at) return { error: 'realm-needed' };
   const ids = [mapId, buildingKey, player.id, character];
-  const read = db.prepare(`SELECT layout, bought_at, farm_plots FROM homes WHERE ${owner}`).bind(...ids);
+  const read = db.prepare(`SELECT layout, region, bought_at, farm_plots FROM homes WHERE ${owner}`).bind(...ids);
   const home = await read.first();
   if (!home) return { error: 'no-home' };
   const profile = farmProperty(mapId, buildingKey, home.layout);
@@ -63,11 +68,21 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       .all();
     return { ok: true, now: nowS, beds: beds.map((b) => ({ id: b.id, ...stateOf(b) })), picks: picked.results };
   }
+  if (action === 'skin' || action === 'buy-animal')
+    return tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner });
   if (action === 'place-garden') {
     const empty = GARDEN_SLOTS.find((id) => !plots[id]?.offset);
     if (!empty) return { error: 'garden-full' };
-    if (!gardenOffsetOk(body.offset, profile, Object.values(plots))) return { error: 'bad-garden-site' };
-    plots[empty] = { offset: body.offset };
+    const size = body.size === undefined ? 4 : body.size;
+    if (
+      !gardenOffsetOk(body.offset, profile, Object.values(plots), size) ||
+      gardenSpots(size).some(
+        ([x, z]) =>
+          !livestockRoom([body.offset[0] + x, body.offset[1] + z], SOIL_RADIUS, profile, { stock: plots.stock }),
+      )
+    )
+      return { error: 'bad-garden-site' };
+    plots[empty] = { offset: body.offset, ...(size !== 4 ? { size } : {}) };
     const result = await db
       .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7`)
       .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots)
@@ -76,7 +91,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   }
   if (!bed || !['plant', 'pick'].includes(action)) return { error: 'bad-bed' };
   const plant = body.plant;
-  if (!Number.isSafeInteger(plant) || plant < 0 || plant >= farmPlantCount(profile, slot)) return { error: 'bad-crop' };
+  if (!farmHasSpot(profile, slot, plant, plots)) return { error: 'bad-crop' };
   if (GARDEN_SLOTS.includes(slot) && !plots[slot]?.offset) return { error: 'bad-garden-site' };
   const old = farmSpot(stateOf(bed), plant);
   if (revision !== old.revision) return { error: 'farm-changed' };
@@ -166,6 +181,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
       qty,
       xp,
       ready: next,
+      now: nowS,
       track: trackView(await trackRow(db, player.id, character, 'herbalism'), 'herbalism', nowS),
       store: await storeOf(db, player.id, character, old.material),
     };
@@ -223,6 +239,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   return {
     ok: true,
     plants: publicPlants(plots),
+    ready: overrides.spots[plant].ready, now: nowS,
     carried: await carriedOf(db, player.id, character, material),
     realm: { seq: prep.seq },
   };

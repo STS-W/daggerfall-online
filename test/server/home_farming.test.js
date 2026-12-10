@@ -33,6 +33,46 @@ test('a farmhouse claim charges the capped spot price and refuses stale or above
   assert.equal(recordOf(env, owner.character).goldPieces, 100_000);
 });
 
+test('the two owners at Garin Manor can plant and harvest only their own half of the field block', async (t) => {
+  let now = T0;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const { call, env, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
+  const mapId = 68575045,
+    layout = 'beautiful-villages@1.4.2';
+  const requests = [];
+  for (const [name, buildingKey] of [
+    ['Farmhand', 256],
+    ['Miller', 131329],
+  ]) {
+    const account = await registered(name);
+    const profile = farmProperty(mapId, buildingKey, layout);
+    const seat = await seatHome(account, { mapId, buildingKey, layout, region: 0, price: profile.price });
+    assert.equal(seat.status, 200);
+    const { character } = seat;
+    layRecord(env, character, { ...recordOf(env, character), items: [{ ...apple }] });
+    requests.push((op) =>
+      call('/v1/homes/farm', { mapId, buildingKey, character, realm: realmAt(env, character), ...op }, account.secret),
+    );
+  }
+  const seed = { action: 'plant', slot: 'field9', material: 'food:apple', source: 'items', index: 0, revision: 0 };
+  for (const [i, own, other] of [
+    [0, 197, 198],
+    [1, 198, 197],
+  ]) {
+    assert.equal((await requests[i]({ ...seed, plant: other })).body.error, 'bad-crop');
+    assert.equal((await requests[i]({ ...seed, plant: own })).status, 200);
+  }
+  now += 2 * DAY_S;
+  for (const [i, own, other] of [
+    [0, 197, 198],
+    [1, 198, 197],
+  ]) {
+    const pick = { action: 'pick', slot: 'field9', method: 'hand', ready: now, revision: 1 };
+    assert.equal((await requests[i]({ ...pick, plant: other })).body.error, 'bad-crop');
+    assert.equal((await requests[i]({ ...pick, plant: own })).body.qty, 1);
+  }
+});
+
 test('plant one carried item at the chosen spot, replace it permanently, and regrow after repeated picks', async (t) => {
   let now = T0;
   t.mock.method(Date, 'now', () => now * 1000);
@@ -280,4 +320,96 @@ test('a higher-tier plant requires rank and sickle, pays the clean or bruised wi
   const finalPicks = await Promise.all([2, 3].map((plant) => plot({ ...pick, plant })));
   assert.ok(finalPicks.every((r) => r.status === 200 && r.body.qty === 1 && r.body.track.xp === PROF_XP_MAX));
   assert.deepEqual(finalPicks.map((r) => r.body.xp).sort(), [0, 1]);
+});
+
+test('Vanpath sheep and purchased livestock cost 200 per head, wear a carried knife, and return after three real days', async (t) => {
+  let now = T0;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const { env, call, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
+  const owner = await registered('Shepherd'),
+    other = await registered('Neighbor');
+  const mapId = 158369138,
+    buildingKey = 65536,
+    layout = 'beautiful-villages@1.4.2';
+  const profile = farmProperty(mapId, buildingKey, layout);
+  assert.equal(profile.block, 'RESIAS04.RMB');
+  assert.equal(profile.animals.sheep.length, 1);
+  assert.equal(profile.price, profile.base + 200);
+  assert.equal(farmProperty(mapId, buildingKey), null);
+  const { character, status } = await seatHome(owner, { mapId, buildingKey, layout, region: 32, price: profile.price });
+  assert.equal(status, 200);
+  const act = (body) =>
+    call('/v1/homes/farm', { mapId, buildingKey, character, realm: realmAt(env, character), ...body }, owner.secret);
+  const skin = { action: 'skin', slot: 'animal-sheep', plant: 0, ready: 0 };
+  assert.equal((await act(skin)).body.error, 'farm-knife');
+  assert.equal((await act({ ...skin, plant: 1 })).body.error, 'bad-animal');
+  const save = recordOf(env, character);
+  layRecord(env, character, { ...save, items: [{ group: 'UselessItems2', templateIndex: 603, currentCondition: 3 }] });
+  const first = (await act(skin)).body;
+  assert.equal(first.material, 'cloth:wool');
+  assert.equal(first.extra, 'food:meat');
+  assert.equal(first.ready, now + 3 * DAY_S);
+  assert.equal(recordOf(env, character).items[0].currentCondition, 2);
+  assert.equal((await act(skin)).body.error, 'animal-resting');
+  const read = () => call('/v1/homes/town', { mapId }, other.secret);
+  assert.equal(
+    (await read()).body.homes.find((h) => h.buildingKey === buildingKey).farmRest['animal-sheep:0'],
+    first.ready,
+  );
+  const buy = { action: 'buy-animal', species: 'chicken', offset: [4, 5] };
+  assert.equal((await act({ ...buy, offset: profile.animals.sheep[0] })).body.error, 'bad-stock-site');
+  assert.equal((await act({ ...buy, offset: [1e5, 5] })).body.error, 'bad-stock-site');
+  const bought = (await act(buy)).body;
+  assert.deepEqual(bought.plants.stock, [{ species: 'chicken', offset: [4, 5] }]);
+  assert.equal(recordOf(env, character).goldPieces, save.goldPieces - 200);
+  assert.equal((await act(buy)).body.error, 'bad-stock-site');
+  const chicken = (await act({ ...skin, slot: 'stock' })).body;
+  assert.equal(chicken.material, 'food:meat');
+  assert.equal(chicken.extra, undefined);
+  assert.equal(chicken.xp + first.xp, 3);
+  now = first.ready - 1;
+  assert.equal((await act({ ...skin, ready: first.ready })).body.error, 'animal-resting');
+  now++;
+  assert.equal((await read()).body.homes.find((h) => h.buildingKey === buildingKey).farmRest, undefined);
+  assert.equal((await act({ ...skin, ready: first.ready })).body.store.own, 2);
+  assert.equal(recordOf(env, character).items.length, 0);
+});
+
+test('a garden persists its chosen size and only its actual mounds accept a planting', async () => {
+  const { env, call, registered, seatHome } = await standService({ PROFESSIONS_OPEN: 'on' });
+  const owner = await registered('Planter'),
+    mapId = 20320547,
+    buildingKey = 6;
+  const { character } = await seatHome(owner, {
+    mapId,
+    buildingKey,
+    region: 17,
+    price: farmProperty(mapId, buildingKey).price,
+  });
+  const act = (body) => call('/v1/homes/farm', { mapId, buildingKey, character, ...body }, owner.secret);
+  for (const size of [0, 5, 1.5, null])
+    assert.equal((await act({ action: 'place-garden', size, offset: [8, 2] })).body.error, 'bad-garden-site');
+  for (const size of [1, 2, 3, 4]) {
+    const offset = [8, size * 3],
+      slot = 'bed' + size;
+    assert.equal((await act({ action: 'place-garden', size, offset })).status, 200);
+    assert.equal((await act({ action: 'pick', slot, plant: size })).body.error, 'bad-crop');
+    const bed = (await act({ action: 'status' })).body.beds.find((b) => b.id === slot);
+    assert.equal(bed.size ?? 4, size);
+  }
+  const item = { group: 'MiscellaneousIngredients1', templateIndex: 63, stackCount: 1 };
+  layRecord(env, character, { ...recordOf(env, character), items: [item] });
+  const sow = await act({
+    action: 'plant',
+    slot: 'bed1',
+    plant: 0,
+    revision: 0,
+    source: 'items',
+    index: 0,
+    material: 'reagent:nectar',
+    realm: realmAt(env, character),
+  });
+  assert.equal(sow.status, 200);
+  const status = (await act({ action: 'status' })).body;
+  assert.equal(status.beds[0].spots[0].ready - status.now, 6 * DAY_S);
 });

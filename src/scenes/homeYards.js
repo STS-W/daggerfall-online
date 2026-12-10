@@ -64,7 +64,9 @@ import { pickActivatableHit } from '../player/activate.js';
 import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
-import { GARDEN_FOOT, inField } from '../net/farmLaw.js';
+import { gardenFoot, gardenSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
+import { FARM_ANIMALS, LIVESTOCK_PRICE, animalFoot, livestockRoom } from '../net/farmAnimals.js';
+import { nearbyCrops } from './farmPlots.js';
 import { DECOR_YARD_CAP, decorYardHighOk, DECOR_YARD_HIGH_WHY, DECOR_YARD_POS_MAX } from '../net/decorLaw.js';   // YARD-HEIGHT: how high a piece stands, and its words; YARD-JOINED: how far from its house
 import { homeLookRecords } from '../world/homeLook.js';   // HOME-LOOK (AUDIT): the styles a roof's or a door's family holds
 import { onPathTile } from '../player/exteriorSurface.js';   // FB1001 ROAD-LOT: PlayerMotor.OnPathTile - Daggerfall's own road tiles
@@ -1299,18 +1301,87 @@ export function createHomeYards(deps) {
     lot: lotQuadsHere,   // FB1001 ROAD-LOT: the edge along the road's side; YARD-BORDER: and along the midline
     yardCap: DECOR_YARD_CAP,
     // HOME-LOOK: the house's outside, painted from the yard's panel
-    garden: () => cur && !cur.hall && deps.homes?.farm ? () => {
-      const {yard,lot,others,roads,lines} = cur;
-      const feet = deps.feet?.(), origin = originOf(yard);
-      const offset = feet ? [feet[0]-origin[0],feet[2]-origin[2]].map(v=>Math.round(v*100)/100) : null;
-      const clear = offset && !yardWhyNot([offset[0],lot.y,offset[1]],lot,others,GARDEN_FOOT,roads,lines);
-      if (!clear || personalYardAt() !== yard) return deps.say?.('Stand on clear ground inside your own yard.');
-      deps.homes.farm(yard.mapId,yard.bk,{action:'place-garden',offset}).then(answer=>
-        deps.say?.(answer?.ok ? 'Garden placed. Interact with a soil spot to plant.' : deps.refusal?.(answer?.error) || 'Could not place a garden.'),
-        ()=>deps.say?.('Could not place a garden.'));
-    } : null,
+    livestock: () => cur && !cur.hall && deps.homes?.farm && deps.realm?.() ? buyLivestock : null,
+    garden: () => cur && !cur.hall && deps.homes?.farm ? placeGarden : null,
     look: () => (cur && deps.look ? lookDoor(cur.yard) : null),
   });
+
+  let placingGarden = false;
+  async function placeGarden(size) {
+    if (placingGarden || !cur || cur.hall || !gardenSpots(size).length) return false;
+    const { yard, lot, others, roads, lines } = cur;
+    const home = deps.homes.homeAt(yard.mapId, yard.bk),
+      origin = originOf(yard);
+    if (!home?.own) return false;
+    const point = deps.farmAim?.() ?? deps.feet?.();
+    if (!point) return false;
+    const offset = [point[0] - origin[0], point[2] - origin[2]].map((v) => Math.round(v * 100) / 100);
+    const why = yardWhyNot([offset[0], point[1] - origin[1], offset[1]], lot, others, gardenFoot(size), roads, lines);
+    const plants = home.plants ?? {};
+    const targets = nearbyCrops(entryOf(yard), point, deps.translation(yard.px, yard.py));
+    const blocked = gardenSpots(size).some(
+      ([dx, dz]) =>
+        !livestockRoom([offset[0] + dx, offset[1] + dz], SOIL_RADIUS, null, plants, yard.pool.list()) ||
+        targets.some((n) => {
+          const at = n.at();
+          return (
+            Math.hypot(point[0] + dx - at[0], point[2] + dz - at[2]) <
+            SOIL_RADIUS + (FARM_ANIMALS[n.species]?.radius ?? SOIL_RADIUS)
+          );
+        }),
+    );
+    if (why || blocked) return why || 'The soil needs clear ground away from other plants, livestock and furniture.';
+    placingGarden = true;
+    try {
+      const answer = await deps.homes.farm(yard.mapId, yard.bk, { action: 'place-garden', offset, size });
+      if (!answer?.ok) return deps.refusal?.(answer?.error) || 'Could not place a garden.';
+      deps.say?.('Garden placed. Interact with a dirt mound to plant.');
+      return true;
+    } catch {
+      return 'The home service did not answer.';
+    } finally {
+      placingGarden = false;
+    }
+  }
+
+  let buying = false;
+  async function buyLivestock(species) {
+    if (buying || !cur || cur.hall || !Object.hasOwn(FARM_ANIMALS, species)) return;
+    const { yard, lot, others, roads, lines } = cur;
+    const origin = originOf(yard),
+      feet = deps.feet?.(),
+      animal = FARM_ANIMALS[species];
+    if (!feet || personalYardAt(feet) !== yard) return deps.say?.('Stand on clear ground in your yard.');
+    const offset = [feet[0] - origin[0], feet[2] - origin[2]].map((v) => Math.round(v * 100) / 100);
+    const plots = deps.homes.homeAt(yard.mapId, yard.bk)?.plants ?? {};
+    const near = nearbyCrops(entryOf(yard), feet, deps.translation(yard.px, yard.py));
+    if (
+      yardWhyNot([offset[0], lot.y, offset[1]], lot, others, animalFoot(animal.radius), roads, lines) ||
+      !livestockRoom(offset, animal.radius, null, plots, yard.pool.list()) ||
+      near.some((n) => {
+        const at = n.at();
+        return Math.hypot(feet[0] - at[0], feet[2] - at[2]) < animal.radius + (FARM_ANIMALS[n.species]?.radius ?? 0.6);
+      })
+    )
+      return deps.say?.('Choose open ground away from buildings, crops, furniture and other animals.');
+    const wallet = deps.wallet(deps.regionOf?.(yard) ?? 0);
+    if (wallet.gold < LIVESTOCK_PRICE) return deps.say?.('You need ' + LIVESTOCK_PRICE + ' gold to buy livestock.');
+    buying = true;
+    try {
+      const result = await deps.realm()({
+        reserve: () => wallet.pay(LIVESTOCK_PRICE),
+        needsAnswer: true,
+        call: (realm) => deps.homes.farm(yard.mapId, yard.bk, { action: 'buy-animal', species, offset, realm }),
+      });
+      deps.say?.(
+        result?.ok
+          ? animal.name + ' placed in your yard.'
+          : deps.refusal?.(result?.error) || 'Could not place livestock.',
+      );
+    } finally {
+      buying = false;
+    }
+  }
 
   /** HOME-LOOK (AUDIT): how many styles a roof's or a door's family holds in a climate (in the season's archive) - asked
    *  once each, null until it answers (or when it cannot: the painter offers its styles all the same). */

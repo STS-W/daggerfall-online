@@ -52,8 +52,8 @@
   {
     "name": "CROPS-6-taken-in-turn",
     "file": "src/world/flatFields.js",
-    "old": "out.push({ archive, record: records[Math.floor(rnd() * records.length)], x: px, y, z: pz });",
-    "new": "out.push({ archive, record: records[out.length % records.length], x: px, y, z: pz });",
+    "old": "const record = records[Math.floor(rnd() * records.length)];",
+    "new": "const record = records[out.length % records.length];",
     "tests": [
       "test/world/fb1004d_crops.test.js"
     ],
@@ -132,8 +132,8 @@
   {
     "name": "CROPS-14-collector-drops-the-batch",
     "file": "src/world/rmbFlats.js",
-    "old": "          { climateIndex, solid },",
-    "new": "          {},",
+    "old": "          { climateIndex, solid, nextSpot },",
+    "new": "          { nextSpot },",
     "tests": [
       "test/world/fb1004d_crops.test.js"
     ],

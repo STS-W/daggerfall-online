@@ -15,7 +15,11 @@ import { layoutRmbBlock } from '../src/world/rmbLayout.js';
 import { TOWN_CROP_FIELDS } from '../src/world/townStandIns.js';
 import { sowField } from '../src/world/flatFields.js';
 import { RMB_SIDE } from '../src/world/locationLayout.js';
-import { GLOBAL_SCALE } from '../src/world/meshReader.js';
+import { nearestFieldOwner, cropPatches, mergeRanges } from './farmFieldOwnership.mjs';
+import { localAabb, transformedAabb } from '../src/render/frustum.js';
+import { dfMeshToModel, GLOBAL_SCALE } from '../src/world/meshReader.js';
+import { surveyYardAnimals } from './surveyYardAnimals.mjs';
+import { farmSpecies, LIVESTOCK_PRICE } from '../src/net/farmAnimals.js';
 import { homeOnlinePrice } from '../src/net/homeLaw.js';
 
 const bytes = (name) => new Uint8Array(readFileSync(join(process.env.ARENA2_PATH, name)));
@@ -53,37 +57,62 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
   }
   W.quietLocationOverrides(true);
   const cache = new Map();
-  function building(name) {
-    if (cache.has(name)) return cache.get(name);
-    const rmb = blocks.getBlockByName(name)?.rmbBlock;
-    const record = name.endsWith('00.RMB') ? 6 : 0;
-    const sub = rmb?.subRecords[record],
-      bd = rmb?.fldHeader.buildingDataList[record];
-    const id = sub?.exterior.block3dObjectRecords[0]?.modelIdNum;
-    let result = null;
-    if (sub?.interior.block3dObjectRecords.length && homeCandidate({ ...bd, buildingKey: 1 })) {
-      const ground = homeFootprintM2(arch.getMesh(arch.getRecordIndex(id))?.size, GLOBAL_SCALE);
-      const crops = [
-        ...new Set(rmb.miscFlatObjectRecords.filter((f) => f.textureArchive === 301).map((f) => f.textureRecord)),
-      ].sort((a, b) => a - b);
-      if (ground && crops.length) {
-        const flats = collectMiscFlats({ rmbBlock: rmb }).filter((f) => f.archive === 301);
-        const at = layoutRmbBlock({ name, rmbBlock: rmb }).models.find((m) => m.recordIndex === record).recordAt;
-        const xs = flats.map((f) => f.x),
-          zs = flats.map((f) => f.z);
-        result = {
-          record,
-          ground,
-          crops,
-          sizes: crops.map((record) => flats.filter((f) => f.record === record).length),
-          at,
-          rect: [Math.min(...xs) - 1, Math.min(...zs) - 1, Math.max(...xs) + 1, Math.max(...zs) + 1],
-        };
-      }
+  const boxes = new Map();
+  function footprint(model) {
+    if (!boxes.has(model.modelIdNum)) {
+      const mesh = arch.getMesh(arch.getRecordIndex(model.modelIdNum));
+      boxes.set(model.modelIdNum, localAabb(dfMeshToModel(mesh, () => ({ width: 64, height: 64 })).positions));
     }
-    cache.set(name, result);
-    return result;
+    const [l, , t, r, , b] = transformedAabb(boxes.get(model.modelIdNum), model.matrix);
+    return [l, t, r, b];
   }
+  function buildings(name) {
+    if (cache.has(name)) return cache.get(name);
+    const df = blocks.getBlockByName(name),
+      rmb = df?.rmbBlock;
+    if (!rmb) return [];
+    const main = name.endsWith('00.RMB') ? 6 : 0,
+      models = layoutRmbBlock(df).models;
+    const all = collectMiscFlats(df),
+      counts = new Map();
+    const patches = cropPatches(
+      all
+        .filter((p) => p.archive === 301)
+        .map((p) => {
+          const plant = counts.get(p.record) ?? 0;
+          counts.set(p.record, plant + 1);
+          return { ...p, plant };
+        }),
+    );
+    const livestock = all.map((f) => ({ ...f, species: farmSpecies(f.archive, f.record) })).filter((f) => f.species);
+    const rows = [];
+    for (const [record, sub] of rmb.subRecords.entries()) {
+      const mill = sub.exterior.block3dObjectRecords.some((m) => m.modelIdNum === 41600);
+      if (record !== main && !mill) continue;
+      if (
+        !homeCandidate({ ...rmb.fldHeader.buildingDataList[record], buildingKey: 1 }) ||
+        !sub.interior.block3dObjectRecords.length
+      )
+        continue;
+      const model = models.find((m) => m.recordIndex === record && m.modelIdNum !== 41600);
+      if (!model) continue;
+      const ground = homeFootprintM2(arch.getMesh(arch.getRecordIndex(model.modelIdNum))?.size, GLOBAL_SCALE);
+      if (ground)
+        rows.push({
+          name,
+          record,
+          mill,
+          ground,
+          at: model.recordAt,
+          box: footprint(model),
+          patches: mill ? [] : patches,
+          livestock: mill ? [] : livestock,
+        });
+    }
+    cache.set(name, rows);
+    return rows;
+  }
+  const stockIn = surveyYardAnimals(blocks, arch);
   const groups = new Map();
   // BAY-OWN: MAPS.BSA and its replacement packs are the Bay's authored locations.
   for (let r = 0; r < maps.regionCount; r++) {
@@ -91,7 +120,26 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
     for (let l = 0; l < (region?.locationCount ?? 0); l++) {
       const loc = maps.getLocation(r, l),
         ext = loc?.exterior?.exteriorData;
-      if (!ext?.blockNames?.some((n) => n.startsWith('FARM'))) continue;
+      if (!ext?.blockNames) continue;
+      const town = [];
+      for (const [i, raw] of ext.blockNames.entries())
+        for (const b of stockIn(blocks.checkName(raw))) {
+          const { ground, ...stock } = b;
+          const base = homeOnlinePrice(ground, ext.width * ext.height);
+          const spawns = Object.values(stock.animals).reduce((n, positions) => n + positions.length, 0);
+          town.push([
+            makeBuildingKey(i % ext.width, Math.floor(i / ext.width), b.record),
+            intern({
+              ...stock,
+              crops: [],
+              fields: [],
+              sizes: [],
+              shape: null,
+              base,
+              price: Math.min(500_000, base + LIVESTOCK_PRICE * spawns),
+            }),
+          ]);
+        }
       const homes = [],
         fields = [];
       for (let i = 0; i < ext.blockNames.length; i++) {
@@ -103,65 +151,113 @@ for (const vendors of [[], ['beautiful-villages'], ['beautiful-cities'], ['beaut
           let fieldBlock = cache.get(name);
           if (!fieldBlock) {
             const block = blocks.getBlockByName(name);
-            const rects = layoutRmbBlock(block).models.flatMap((m) => {
-              const field = TOWN_CROP_FIELDS[m.modelIdNum];
-              if (!field) return [];
-              const a = m.matrix[12],
-                b = m.matrix[14],
+            let start = 0;
+            fieldBlock = [];
+            for (const model of layoutRmbBlock(block).models) {
+              if (model.recordIndex != null) continue;
+              const field = TOWN_CROP_FIELDS[model.modelIdNum];
+              if (!field) continue;
+              const a = model.matrix[12],
+                b = model.matrix[14],
                 u = field.rangeX / 2 + 1,
                 v = field.rangeZ / 2 + 1;
-              return [[a - u, b - v, a + u, b + v]];
-            });
-            const size = block.rmbBlock.misc3dObjectRecords.reduce((sum, obj) => {
-              const spec = TOWN_CROP_FIELDS[obj.modelIdNum];
-              return sum + (spec ? sowField(spec, 504, 0, 0, 0).length : 0);
-            }, 0);
-            fieldBlock = { rects, size };
+              const count = sowField(field, 504, 0, 0, 0).length;
+              fieldBlock.push({ rect: [a - u, b - v, a + u, b + v], start, end: start + count });
+              start += count;
+            }
             cache.set(name, fieldBlock);
           }
-          if (fieldBlock.size) fields.push({ x, y, ...fieldBlock });
+          for (const f of fieldBlock) fields.push({ x, y, ...f });
           continue;
         }
-        const b = building(name);
-        if (b) homes.push({ ...b, name, x, y, key: makeBuildingKey(x, y, b.record), fields: [] });
+        for (const b of buildings(name)) {
+          const shift = (v, i) => v + (i % 2 ? y : x) * RMB_SIDE;
+          homes.push({
+            ...b,
+            x,
+            y,
+            key: makeBuildingKey(x, y, b.record),
+            box: b.box.map(shift),
+            bounds: [],
+            segments: {},
+          });
+        }
       }
-      if (!homes.length) continue;
-      for (const f of fields) {
-        const distance = (h) => (h.x - f.x) ** 2 + (h.y - f.y) ** 2;
-        const nearest = homes.reduce((a, b) =>
-          distance(a) < distance(b) || (distance(a) === distance(b) && a.key < b.key) ? a : b,
+      if (!homes.length && !town.length) continue;
+      const relative = (r, h, x, y) =>
+        r.map(
+          (v, i) =>
+            Math.round(100 * (v + (i % 2 ? (y - h.y) * RMB_SIDE - h.at[2] : (x - h.x) * RMB_SIDE - h.at[0]))) / 100,
         );
-        nearest.fields.push(f);
+      const claim = (h, slot, start, end) => {
+        (h.segments[slot] ??= []).push([start, end]);
+      };
+      for (const home of homes) {
+        const local = homes.filter((h) => h.x === home.x && h.y === home.y);
+        for (const p of home.patches) {
+          const h = nearestFieldOwner(
+            p.rect.map((v, i) => v + (i % 2 ? home.y : home.x) * RMB_SIDE),
+            local,
+          );
+          h.bounds.push(relative(p.rect, h, home.x, home.y));
+          for (const f of p.group) claim(h, 'crop' + f.record, f.plant, f.plant + 1);
+        }
+        for (const f of home.livestock)
+          home.bounds.push(relative([f.x - 2, f.z - 2, f.x + 2, f.z + 2], home, home.x, home.y));
       }
-      const town = homes.map((h) => {
+      for (const f of homes.length ? fields : []) {
+        const h = nearestFieldOwner(
+          f.rect.map((v, i) => v + (i % 2 ? f.y : f.x) * RMB_SIDE),
+          homes,
+        );
+        h.bounds.push(relative(f.rect, h, f.x, f.y));
+        claim(h, 'field' + (f.x * 8 + f.y), f.start, f.end);
+      }
+      for (const h of homes) {
+        if (!h.bounds.length) continue;
+        const crops = Object.keys(h.segments)
+          .filter((s) => s.startsWith('crop'))
+          .map((s) => Number(s.slice(4)))
+          .sort((a, b) => a - b);
+        const fieldCells = Object.keys(h.segments)
+          .filter((s) => s.startsWith('field'))
+          .map((s) => Number(s.slice(5)));
+        const ranges = {},
+          sizes = [];
+        for (const slot of [...crops.map((n) => 'crop' + n), ...fieldCells.map((n) => 'field' + n)]) {
+          const spans = mergeRanges(h.segments[slot]);
+          sizes.push(spans.reduce((n, [a, b]) => n + b - a, 0));
+          if (spans.length > 1 || spans[0][0] !== 0) ranges[slot] = spans;
+        }
+        const soilSpots = sizes.reduce((n, v) => n + v, 0);
         const base = homeOnlinePrice(h.ground, ext.width * ext.height);
-        const sizes = [...h.sizes, ...h.fields.map((f) => f.size)];
-        const soilSpots = sizes.reduce((total, count) => total + count, 0);
-        const price = Math.min(500_000, base + 500 * soilSpots);
-        const relative = (rect, dx, dz) =>
-          rect.map((v, i) => Math.round(100 * (v + (i % 2 ? dz - h.at[2] : dx - h.at[0]))) / 100);
-        const bounds = [
-          relative(h.rect, 0, 0),
-          ...h.fields.flatMap((f) => f.rects.map((r) => relative(r, (f.x - h.x) * RMB_SIDE, (f.y - h.y) * RMB_SIDE))),
-        ];
-        const shapeKey = JSON.stringify(bounds);
+        const price = Math.min(500_000, base + 500 * soilSpots + LIVESTOCK_PRICE * h.livestock.length);
+        const shapeKey = JSON.stringify(h.bounds);
         if (!shapeIds.has(shapeKey)) {
           shapeIds.set(shapeKey, shapes.length);
-          shapes.push(bounds);
+          shapes.push(h.bounds);
         }
-        return [
+        town.push([
           h.key,
           intern({
             block: h.name,
-            crops: h.crops,
+            ...(h.mill ? { mill: true, record: h.record } : {}),
+            crops,
+            animals: Object.fromEntries(
+              Object.entries(Object.groupBy(h.livestock, (f) => f.species)).map(([s, flats]) => [
+                s,
+                flats.map(({ x, z }) => relative([x, z], h, h.x, h.y)),
+              ]),
+            ),
+            fields: fieldCells,
             sizes,
-            fields: h.fields.map((f) => f.x * 8 + f.y),
+            ...(Object.keys(ranges).length ? { ranges } : {}),
             shape: shapeIds.get(shapeKey),
             base,
             price,
           }),
-        ];
-      });
+        ]);
+      }
       const k = JSON.stringify(town);
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(loc.mapTableData.mapId >>> 0);

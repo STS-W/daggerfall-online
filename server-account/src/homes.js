@@ -46,7 +46,7 @@
 // building that is somebody else's is exactly as absent as one that is
 // nobody's - one word, `no-home`, for both.
 // ═══════════════════════════════════════════════════════════════════
-import { publicPlants } from '../../src/net/farmLaw.js';
+import { publicFarmView } from '../../src/net/farmLaw.js';
 import { accountKind, displayName, overRate } from './accounts.js';
 import { CHAR_ID_RE, DB_ROOT } from './service.js';
 import { prepareRealmRecord, realmActFirst, realmAtOf, recordMovedOf, mustChange, dropObjects, dropIfUnnamed, REALM_ID_RE, getRealmBlob, realmSaveTextOf } from './realm.js';   // REALM P2.2b; AUDIT REALM L1-F2: the record asked first; AUDIT REALM2 S3: a landed batch's object kept; FIELD BUGS 2026-10-04d KNIGHT-HOUSE: a deed read off the record
@@ -555,6 +555,7 @@ export async function homesInTown({ db, nowS = Math.floor(Date.now() / 1000) }, 
   // GUILD1d: a hall's guild (its name, tag and heraldry) and the named character's rank in it; a home whose owner opened
   // it to their guild, whether the named character is in that guild with them
   const homesRead = db.prepare(`SELECT h.building_key, h.player, h.char_id, h.owner_name, h.entry, h.paid, h.rent_due, h.look, h.farm_plots, h.guild_id, h.deed, h.score,
+      (SELECT json_group_object(p.slot || ':' || p.plant, p.ready_at) FROM home_crop_picks p WHERE p.map_id=h.map_id AND p.building_key=h.building_key AND p.ready_at>?1) AS farm_rest,
       g.name AS guild_name, g.tag AS guild_tag, g.heraldry AS guild_heraldry, g.ranks AS guild_ranks, g.powers AS guild_powers,
       (SELECT COUNT(*) FROM home_rooms r WHERE r.map_id = h.map_id AND r.building_key = h.building_key AND r.listed = 1 AND (r.tenant IS NULL OR r.until <= ?1)) AS vacant,
       (SELECT MIN(r.price) FROM home_rooms r WHERE r.map_id = h.map_id AND r.building_key = h.building_key AND r.listed = 1 AND (r.tenant IS NULL OR r.until <= ?1)) AS rent_from,
@@ -628,7 +629,7 @@ export async function homesInTown({ db, nowS = Math.floor(Date.now() / 1000) }, 
         ...sale,
         ...(Number(h.vacant) > 0 ? { rent: { vacant: Number(h.vacant), from: Number(h.rent_from) } } : {}),
         ...(Number.isSafeInteger(h.tenancy) && h.tenancy > nowS ? { tenant: h.tenancy } : {}),
-        ...(h.farm_plots && h.farm_plots !== '{}' && (mine || !homeShunned(Number(h.score))) ? { plants: publicPlants(JSON.parse(h.farm_plots)) } : {}),
+        ...(mine || !homeShunned(Number(h.score)) ? publicFarmView(h.farm_plots,h.farm_rest,nowS) : {}),
         ...lookFor(h, mine),   // HOME-LOOK: how its owner painted it (AUDIT HOME-VOTE A3: a shunned home's to its owner alone)
         ...(h.guildmate === 1 ? { guildmate: true } : {}),   // GUILD1d: the named character is in the guild of one of the owner's characters (ACCOUNT-HOMES: any of the account's)
         ...(h.deed === 1 ? { deed: true } : {}),   // FIELD BUGS 2026-10-04d KNIGHT-HOUSE: a deed held, never bought

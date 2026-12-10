@@ -904,7 +904,7 @@ export function createDecorTool(deps) {
       count: pool.size(),
       cap: capHere(r),
       doorways: freeDoorways()?.length ?? null,   // HOME-DOORS: how many doorways a door may hang in, once found
-      garden: deps.garden?.() ?? null, paint: deps.look?.() ?? null,   // HOME-LOOK: the house outside, to paint - or null
+      livestock: deps.livestock?.() ?? null, garden: deps.garden?.() ?? null, paint: deps.look?.() ?? null,   // HOME-LOOK: the house outside, to paint - or null
       rent: rentView(r),   // HOME-RENT: an online home's rooms to rent, or null
     };
   }

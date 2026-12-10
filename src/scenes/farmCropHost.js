@@ -1,4 +1,7 @@
 // Planted crops use the wild herb act. The home service owns their real-time growth cycles.
+import { farmKnife, wearFarmKnife, FARM_ANIMALS } from '../net/farmAnimals.js';
+import { BODY_MARK, BODY_REACH, KNIFE_HAND, startSkinningTrace } from './huntHost.js';
+import { SKINNING_KNIFE } from '../net/professionLaw.js';
 import { farmSpot, farmYield } from '../net/farmLaw.js';
 import { plantingMaterial, takePlantingItem } from '../net/farmItems.js';
 import { FT } from '../systems/foraging/foragingLaw.js';
@@ -7,6 +10,8 @@ import { material as materialOf } from '../net/nodeLaw.js';
 import { tierOpen, TIER_RANKS, STORES_MAX } from '../net/professionLaw.js';
 import { materialLabel } from '../systems/professions/profItems.js';
 import { herbKind, PATCH_MARK } from './herbHost.js';
+
+export const farmKinds = (deps) => [farmCropKind(deps), farmCropKind({ ...deps, livestock: true })];
 
 export function farmCropKind({
   book,
@@ -18,6 +23,7 @@ export function farmCropKind({
   version,
   planting = null,
   now = Date.now,
+  livestock = false,
 }) {
   const herbs = herbKind({ book });
   let cache = null;
@@ -70,8 +76,25 @@ export function farmCropKind({
     const standing = yard();
     return standing?.mapId === node.map && standing.bk === node.bk;
   }
-  const name = (node) => (node.bed?.material ? materialLabel(node.bed.material) : 'Planting soil');
+  const name = (node) =>
+    node.species
+      ? FARM_ANIMALS[node.species].name
+      : node.bed?.material
+        ? materialLabel(node.bed.material)
+        : 'Planting soil';
   function plan(node, { entity, rank, specs, tool }) {
+    if (node.species) {
+      const animal = FARM_ANIMALS[node.species];
+      const base = { id: 'skin', harvest: 'hide', profession: 'hunting', verb: 'Skin ' + animal.name, ready: false };
+      if (!node.owner) return { ...base, rest: 'Stand in your own yard' };
+      if (!farmKnife(entity)) return { ...base, rest: 'Needs a Skinning Knife' };
+      if (!node.cache.beds.size) return { ...base, rest: 'Checking livestock' };
+      if (pending.has(node.key) || node.due > now() / 1000 + node.cache.clock)
+        return { ...base, rest: 'Animal unavailable' };
+      if (animal.goods.some((g) => book.storesWorkable(g) >= STORES_MAX))
+        return { ...base, rest: 'Needs room in Stores' };
+      return { ...base, ready: true, rest: 'Hunting ' + rank('hunting') };
+    }
     const base = { id: 'pick', harvest: 'herbs', profession: 'herbalism', verb: `Pick ${name(node)}`, ready: false };
     if (tool === FT.Basket) return { ...base, rest: 'Baskets cannot pick planted crops' };
     if (!node.owner) return { ...base, rest: 'Stand in your own yard' };
@@ -129,21 +152,21 @@ export function farmCropKind({
     });
   }
   return {
-    id: 'farm-crop',
-    professions: ['herbalism'],
+    id: livestock ? 'farm-animal' : 'farm-crop',
+    professions: [livestock ? 'hunting' : 'herbalism'],
     nodesOf: () => [],
     flatsOf: () => [],
     gone: () => false,
-    tools: [FT.Sickle, FT.Basket],
+    tools: livestock ? [SKINNING_KNIFE.templateIndex] : [FT.Sickle, FT.Basket],
     nodeName: name,
-    title: herbs.title,
-    cleanNote: herbs.cleanNote,
+    title: livestock ? () => 'Hunter' : herbs.title,
+    cleanNote: livestock ? () => ' (a clean cut)' : herbs.cleanNote,
     where: herbs.where,
     answered: herbs.answered,
     plan,
     rows(node, ctx) {
       const pick = plan(node, ctx);
-      if (!planting || !node.owner || !node.bed) return [pick];
+      if (livestock || !planting || !node.owner || !node.bed) return [pick];
       const sow = {
         id: 'plant',
         profession: 'herbalism',
@@ -154,26 +177,38 @@ export function farmCropKind({
     },
     marksLoose: true,
     mark: (node) =>
-      node.owner && node.bed?.material && node.due <= now() / 1000 + node.cache.clock && !pending.has(node.key)
-        ? PATCH_MARK
+      node.owner &&
+      (node.species || node.bed?.material) &&
+      node.due <= now() / 1000 + node.cache.clock &&
+      !pending.has(node.key)
+        ? node.species
+          ? BODY_MARK
+          : PATCH_MARK
         : null,
-    looseNodesOf({ dungeon }) {
-      if (dungeon) return [];
+    looseNodesOf({ dungeon, entity }) {
+      if (dungeon || (livestock && (!planting || !farmKnife(entity)))) return [];
       const models = nearby();
       if (!models.length) return [];
       const standing = yard();
       const parcels = new Map();
       const found = [];
       for (const model of models) {
+        if (livestock !== !!model.species) continue;
         const parcelKey = `${model.map}:${model.bk}`;
         if (!parcels.has(parcelKey)) parcels.set(parcelKey, home(model.map, model.bk));
         const parcel = parcels.get(parcelKey);
         if (!parcel || parcel.hall || parcel.deed) continue;
         if (!parcel.own || standing?.mapId !== model.map || standing.bk !== model.bk) {
-          found.push({ ...model, owner: false });
+          if (!livestock) found.push({ ...model, owner: false });
           continue;
         }
         const state = ownerState(model);
+        if (livestock) {
+          const due = state.picks.get(model.slot + ':' + model.plant) ?? 0;
+          if (due <= now() / 1000 + state.clock)
+            found.push({ ...model, owner: true, cache: state, due, reach: BODY_REACH });
+          continue;
+        }
         const bed = farmSpot(state.beds.get(model.slot), model.plant);
         found.push({
           ...model,
@@ -190,12 +225,13 @@ export function farmCropKind({
       const currentPlan = plan(node, ctx);
       if (!currentPlan.ready) return { refused: currentPlan.rest };
       if (!place(node)) return { refused: 'Stand in your own yard' };
-      const act = herbs.start(node, chosen, ctx);
+      const act = livestock ? startSkinningTrace(1, chosen.harvest, ctx) : herbs.start(node, chosen, ctx);
       if (act.refused) return act;
       const actor = node.cache.actor;
       return {
         ...act,
-        material: node.bed.material,
+        ...(livestock ? { tool: null, hand: () => KNIFE_HAND } : {}),
+        material: livestock ? FARM_ANIMALS[node.species].goods[0] : node.bed.material,
         submit: async (report) => {
           if (
             character() !== actor ||
@@ -207,15 +243,29 @@ export function farmCropKind({
             return { ok: false, error: 'farm-changed' };
           pending.add(node.key);
           try {
-            const answer = await request(node.map, node.bk, {
-              action: 'pick',
-              slot: node.slot,
-              plant: node.plant,
-              method: act.tool ? 'sickle' : 'hand',
-              revision: node.bed.revision,
-              ready: node.due,
-              act: report,
-            });
+            const answer = livestock
+              ? await planting.act({
+                  reserve: () => wearFarmKnife(ctx.entity),
+                  call: (realm) =>
+                    request(node.map, node.bk, {
+                      action: 'skin',
+                      slot: node.slot,
+                      plant: node.plant,
+                      ready: node.due,
+                      act: report,
+                      realm,
+                    }),
+                  needsAnswer: true,
+                })
+              : await request(node.map, node.bk, {
+                  action: 'pick',
+                  slot: node.slot,
+                  plant: node.plant,
+                  method: act.tool ? 'sickle' : 'hand',
+                  revision: node.bed.revision,
+                  ready: node.due,
+                  act: report,
+                });
             if (character() !== actor) return { elsewhere: true };
             node.cache.writes++;
             if (answer?.ok) {

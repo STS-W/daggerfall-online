@@ -331,7 +331,7 @@ export function collectMiscFlats(dfBlock) {
  *   blockSolids); a caller with neither sows every plant of the climate's
  *   nature archive.
  * @returns {Array<{archive:number,record:number,x:number,y:number,z:number,
- *   editor?:boolean}>}
+ *   editor?:boolean,farmPlant?:number}>}
  */
 export function collectBlockFlats(dfBlock, natureArchive, { climateIndex = null, solid = null } = {}) {
   const rmb = dfBlock.rmbBlock;
@@ -346,6 +346,9 @@ export function collectBlockFlats(dfBlock, natureArchive, { climateIndex = null,
   // FIELD BUGS 2026-10-04d CROPS: the batch is the misc model's prefab, so it stands where RMBLayout.AddProps stands
   // the model - propsOffsetY under its record - and every plant's foot is there (CreateBillboard: the batch's own y).
   if (natureArchive >= NATURE_ARCHIVE_MIN && natureArchive <= NATURE_ARCHIVE_MAX) {
+    // A skipped grid cell still occupies its surveyed place, even in a block with several fields.
+    let ordinal = 0;
+    const nextSpot = () => ordinal++;
     for (const obj of rmb.misc3dObjectRecords ?? []) {
       const spec = flatFieldFor(obj.modelIdNum);
       if (!spec) continue;
@@ -356,7 +359,7 @@ export function collectBlockFlats(dfBlock, natureArchive, { climateIndex = null,
           obj.xPos * GLOBAL_SCALE,
           (-obj.yPos + PROPS_OFFSET_Y) * GLOBAL_SCALE,
           (obj.zPos + RMB_DIMENSION) * GLOBAL_SCALE,
-          { climateIndex, solid },
+          { climateIndex, solid, nextSpot },
         ),
       );
     }

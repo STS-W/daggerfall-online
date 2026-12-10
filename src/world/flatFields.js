@@ -60,7 +60,7 @@ export const CROP_OVERLAP_RADIUS = 1;
  *  stands - in the world's axes (FIELD BUGS 2026-10-04d CROPS: the batch's turn is never read): { archive, record, x,
  *  y, z } each. `solid(x, y, z, r)` answers whether anything solid stands within `r` of a plant's foot (IsOverlapping;
  *  none asked, none refused); `climateIndex` the raw climate (cropRecordsFor). */
-export function sowField(spec, natureArchive, x, y, z, { climateIndex = null, solid = null } = {}) {
+export function sowField(spec, natureArchive, x, y, z, { climateIndex = null, solid = null, nextSpot = null } = {}) {
   const [archive, all] = cropRecordsFor(natureArchive, climateIndex);
   const records = spec.firstRecordOnly && all.length > 1 ? all.slice(1) : all;
   const rnd = mulberry32(((Math.round(x * 40) * 73856093) ^ (Math.round(z * 40) * 19349663)) >>> 0);
@@ -71,8 +71,12 @@ export function sowField(spec, natureArchive, x, y, z, { climateIndex = null, so
     for (let v = -hz; v <= hz; v += spec.spacing) {
       const px = x + u + (rnd() * 2 - 1) * spec.noise,
         pz = z + v + (rnd() * 2 - 1) * spec.noise;
+      const farmPlant = nextSpot?.();
       if (solid && solid(px, y, pz, CROP_OVERLAP_RADIUS)) continue; // IsOverlapping: the plant is not sown
-      out.push({ archive, record: records[Math.floor(rnd() * records.length)], x: px, y, z: pz }); // GetRandomRecord
+      const record = records[Math.floor(rnd() * records.length)]; // GetRandomRecord
+      const flat = { archive, record, x: px, y, z: pz };
+      if (farmPlant != null) flat.farmPlant = farmPlant;
+      out.push(flat);
     }
   }
   return out;

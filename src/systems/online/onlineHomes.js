@@ -715,6 +715,13 @@ export function createOnlineHomes({
                   : null,
               tenant: Number.isSafeInteger(h.tenant) && h.tenant > 0 ? h.tenant : null,
               ...(h.plants ? { plants: h.plants } : {}),
+              ...(h.farmRest
+                ? {
+                    farmRest: Object.fromEntries(
+                      Object.entries(h.farmRest).map(([k, due]) => [k, now() / 1000 + Number(due) - h.farmNow]),
+                    ),
+                  }
+                : {}),
               look: homeLookOf(h.look ?? null), // HOME-LOOK: how its owner painted it (null: the town's own)
               guildmate: h.guildmate === true, // GUILD1d: the playing character is in the owner's character's guild
               // GUILD1d: A GUILD'S HALL - its guild's name, tag and heraldry, whether the playing character is a member and
@@ -1088,10 +1095,21 @@ export function createOnlineHomes({
     async farm(mapId, buildingKey, act) {
       const id = idOf(mapId);
       const r = await api.farm({ ...act, mapId: id, buildingKey, character: character() });
-      if (r?.ok && (act.action === 'plant' || act.action === 'place-garden')) farmVersion++;
+      if (r?.ok && ['plant', 'place-garden', 'buy-animal'].includes(act.action)) farmVersion++;
       const row = towns.get(id)?.homes.get(buildingKey);
-      if (r?.ok && r.data.plants && row && JSON.stringify(row.plants ?? {}) !== JSON.stringify(r.data.plants))
-        wrote(id, buildingKey, { ...row, plants: r.data.plants });
+      if (r?.ok && row && act.action !== 'status') {
+        const farmRest = { ...row.farmRest };
+        if (r.data.ready) {
+          const localNow = now() / 1000;
+          farmRest[act.slot + ':' + act.plant] = localNow + r.data.ready - (r.data.now ?? localNow);
+        }
+        if (r.data.plants) wrote(id, buildingKey, { ...row, plants: r.data.plants, farmRest });
+        else if (r.data.ready) {
+          writes.set(id, writesTo(id) + 1);
+          towns.get(id).homes.set(buildingKey, { ...row, farmRest });
+          version++;
+        }
+      }
       return r;
     },
     vote,

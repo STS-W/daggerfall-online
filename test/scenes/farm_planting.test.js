@@ -73,7 +73,7 @@ test('replacing one model preserves its neighbors in a legacy bed, a field and a
     () => ({ y: 0 }),
     (a, r) => garden.push([a, r]),
   );
-  assert.deepEqual(garden, [[511, 22], [511, 22], cropPicture('food:orange'), [511, 22]]);
+  assert.deepEqual(garden, [cropPicture('food:orange')]);
   const fieldTown = farmTown(39204823, 'beautiful-villages@1');
   const field = blockCrops(
     39204823,

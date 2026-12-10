@@ -42,6 +42,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { PIXELIFY_FIVE_FACE, PIXEL_FONT_CSS } from './pixelifyFive.js';
+import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
 import { isTextEntryTarget } from './input.js';
 import { registerOverlay } from './enhanced/enhancedOverlays.js';   // PX28b: Tab puts it away, as it puts away every enhanced window
 import { DECOR_KINDS, DECOR_SIZES, decorSize, filterDecor } from '../systems/decor/decorCatalogue.js';
@@ -816,13 +817,58 @@ export function createDecorPanel({
     if (station) b.append(one('station', t('decor.panel.badge.station', 'A crafting station')));
     return b;
   }
+  const gardenSize = el('select', 'dfdecor-select');
+  gardenSize.setAttribute('aria-label', 'Garden size');
+  for (let n = 1; n <= 4; n++) {
+    const option = el('option', null, n + ' soil spot' + (n === 1 ? '' : 's'));
+    option.value = String(n);
+    gardenSize.append(option);
+  }
+  const gardenMessage = el('span', 'dfdecor-garden-status');
+  gardenMessage.setAttribute('role', 'status');
+  const gardenButton = chip(
+    'Place garden',
+    false,
+    async () => {
+      if (gardenButton.disabled || !view?.garden) return;
+      gardenButton.disabled = true;
+      gardenMessage.textContent = '';
+      try {
+        const result = await view.garden(Number(gardenSize.value));
+        if (result === true) hide();
+        else gardenMessage.textContent = typeof result === 'string' ? result : 'Choose clear ground in your yard.';
+      } finally {
+        gardenButton.disabled = false;
+      }
+    },
+    'nature',
+  );
+  gardenButton.title = 'Place at the ground you are looking at, or at your feet.';
+  let chosenAnimal = 'chicken';
+  function livestockControls() {
+    const choice = el('select', 'dfdecor-select');
+    choice.setAttribute('aria-label', 'Livestock to place');
+    for (const [species, animal] of Object.entries(FARM_ANIMALS)) {
+      const option = el('option', null, animal.name);
+      option.value = species;
+      choice.append(option);
+    }
+    choice.value = chosenAnimal;
+    choice.addEventListener('change', () => {
+      chosenAnimal = choice.value;
+    });
+    return [
+      choice,
+      chip('Buy and place here · ' + LIVESTOCK_PRICE + ' gold', false, () => view.livestock(choice.value), 'nature'),
+    ];
+  }
+
   function drawTabs() {
     if (card.dataset.yard !== (view?.yard ? '1' : '0')) card.dataset.yard = view?.yard ? '1' : '0';
     if (view?.yard) {   // HOME-YARD: the catalogue, the yard's pieces, and (HOME-LOOK) the house outside
       tabs.replaceChildren(chip('Catalog', mode === 'catalogue', () => setMode('catalogue'), 'all'), chip(`In this yard (${(view.placed ?? []).length})`, mode === 'room', () => setMode('room'), 'nature'),
-        ...(view.garden ? [chip('Place garden here', false, view.garden, 'nature')] : []),
         ...(view.paint ? [chip('Exterior', mode === 'paint', () => setMode('paint'), 'paint')] : []));   // MENU-ORDER: each view's tab its picture
-      roomsBar.replaceChildren();
+      roomsBar.replaceChildren(...(view.garden ? [gardenSize,gardenButton,gardenMessage] : []), ...(view.livestock ? livestockControls() : []));
       return;
     }
     const n = roomed(view?.placed ?? []).length;

@@ -792,8 +792,8 @@
   {
     "name": "PROF7-host-ask-no-foe",
     "file": "src/scenes/huntHost.js",
-    "old": "        ask: (skinned.set(b.key, b.foe), { foe: b.foe }),",
-    "new": "        ask: (skinned.set(b.key, b.foe), {}),",
+    "old": "        ask: { foe: b.foe },",
+    "new": "        ask: {},",
     "tests": [
       "test/systems/prof7_client.test.js"
     ]

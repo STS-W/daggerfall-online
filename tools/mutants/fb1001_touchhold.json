@@ -137,8 +137,8 @@
   {
     "name": "TOUCH-HOLD-the-use-not-holding",
     "file": "src/scenes/huntHost.js",
-    "old": "        heldByUse: !!used,",
-    "new": "        heldByUse: false,",
+    "old": "    heldByUse: !!used,",
+    "new": "    heldByUse: false,",
     "tests": [
       "test/systems/fb1001_touchhold.test.js"
     ]

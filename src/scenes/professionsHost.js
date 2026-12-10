@@ -36,7 +36,7 @@ import { hallStepsFor } from '../net/fortLaw.js';
 import { hasSkillet } from '../systems/survival/camp.js';
 import { held, pressed } from '../ui/input.js';
 import { plantingContainer } from '../ui/farmPanel.js';
-import { farmCropKind } from './farmCropHost.js';
+import { farmKinds } from './farmCropHost.js';
 import { nearbyCrops } from './farmPlots.js';
 import { herbKind } from './herbHost.js';
 import { isEquipped } from '../systems/equip.js';
@@ -95,7 +95,7 @@ export function createProfessionsHost(host) {
       const _fishSeaT = [0, 0, 0];   // HIGH-CAST: the sea's top's translation, the fish host's waterY
       host.gatherHost = createGatherHost({
         book: profBook, hud, kinds: [herbKind({ book: profBook }), mineKind({ book: profBook, lodes: motherlodeBook, marks: marksBook }),   // PROF2b: and the Motherlodes
-          farmCropKind({ book: profBook, yard: host.cropYard, character: host.cropCharacter,
+          ...farmKinds({ book: profBook, yard: host.cropYard, character: host.cropCharacter,
             planting: host.cropAct && {act:host.cropAct,open:options=>{
               const window=plantingContainer(document,{...options,onPlanted:()=>townTalk.say('Planted.')});
               if (window) townTalk.showOverlay(window);

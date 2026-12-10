@@ -33,7 +33,9 @@ import { ecoOrigin } from '../world/ecotone.js';
 import { festivalBannerAnchors, festivalLanternsOf } from './seatFestival.js';
 import { flatBatchAabb, localAabb, transformedAabb } from '../render/frustum.js';
 import { floraSwayOf } from '../systems/wind/windDrive.js';
-import { blockCrops, drawGardenBeds, plantSignature } from './farmPlots.js';
+import { gardenMound, SOIL_TEXTURE } from './gardenMound.js';
+import { tagFarmCenter, farmCenter, registerFarmBatch } from './farmVisibility.js';
+import { blockLivestock, blockCrops, drawGardenBeds, plantSignature } from './farmPlots.js';
 import { farmTown, farmRects } from '../net/farmLaw.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { lotOfFrame, footGroundAt, footRectsAt, modelFootParts } from './homeYards.js';
@@ -216,7 +218,7 @@ export function createPixelBuild(host) {
       if (g.natureSet.has(archive) && (asTree || isSkyrimMossRock(base, record))) {
         for (const center of centers) hangHosts.push({ c: center, h: plain.h, tree: asTree });
       }
-      if (far) {
+      if (far && !farmCenter(centers[0])) {
         lowPolyTrees.acquire(far); lptHandles.push(far);   // AUDIT LPT B5: held until the pixel goes
         const scales = new Float32Array(centers.length), wild = new Uint8Array(centers.length);
         // LPT-FIT (Mac: "roads still show on roads and pathways. You're not taking the entire model into account"):
@@ -246,30 +248,32 @@ export function createPixelBuild(host) {
         _lptWindfall.set(lpt, Math.max(_lptWindfall.get(lpt) ?? 0, batch.windfall));
         g.unionBox(batch._box);
         batches.push(batch);
-        if (g.natureSet.has(archive)) forestGroups.set(k, { batch, centers, size: far.size, scales });   // PROF4: a felled tree's batch - it falls as its far picture
+        if (g.natureSet.has(archive) && !farmCenter(centers[0])) forestGroups.set(k, { batch, centers, size: far.size, scales });   // PROF4: a felled tree's batch - it falls as its far picture
         if (isCoverFlat(archive, record, plain)) for (const c of centers) coverItems.push(...coverProxies(c, plain, { tree: g.natureSet.has(archive) && isTreeRecord(g.natureBase(archive), record) }));
         continue;
       }
       if (sib) {   // uploaded under the install's key, with no mip chain (AUDIT 61) - world/naturePicture.js
         const batch = renderer.createBillboardBatch(archive, rkey, sib.size, centers);
+        registerFarmBatch(batch, centers);
         batch._box = flatBatchAabb(centers, sib.size);   // EV3
         batch.sway = floraSwayOf(archive, g.natureSet, sib.size.h);   // WIND3: the season's trees lean too
         batch.windfall = windfallResponse(archive, record, seasonPrefixOf(seasons.installedSeason, archive));   // WINDFALL1: the mod's table for the season's atlas
         g.unionBox(batch._box);
         batches.push(batch);
-        if (g.natureSet.has(archive)) forestGroups.set(k, { batch, centers, size: sib.size });   // PROF4: a felled tree's batch
+        if (g.natureSet.has(archive) && !farmCenter(centers[0])) forestGroups.set(k, { batch, centers, size: sib.size });   // PROF4: a felled tree's batch
         if (isCoverFlat(archive, record, sib.size)) for (const c of centers) coverItems.push(...coverProxies(c, sib.size, { tree: g.natureSet.has(archive) && isTreeRecord(g.natureBase(archive), record) }));   // AUDIT TACT B2: a tree's trunk and crown
         continue;
       }
       const size = plain;   // the record, uploaded (world/naturePicture.js)
       const batch = renderer.createBillboardBatch(archive, record, size, centers);
+      registerFarmBatch(batch, centers);
       batch._box = flatBatchAabb(centers, size);   // EV3
       batch.sway = floraSwayOf(archive, g.natureSet, size.h);   // WIND3: the flora lean with the wind, nothing else does
       batch.windfall = windfallResponse(archive, record);   // WINDFALL1: its record's wind mask - every nature batch, as the mod patches them (TryPatchBatch: 500..511)
       g.unionBox(batch._box);
       armFlatAnim(batch, t, archive, record, g.flatAnims, g.uploadRecordFrame);
       batches.push(batch);
-      if (g.natureSet.has(archive)) forestGroups.set(k, { batch, centers, size });   // PROF4: a felled tree's batch
+      if (g.natureSet.has(archive) && !farmCenter(centers[0])) forestGroups.set(k, { batch, centers, size });   // PROF4: a felled tree's batch
       if (isCoverFlat(archive, record, size)) for (const c of centers) coverItems.push(...coverProxies(c, size, { tree: g.natureSet.has(archive) && isTreeRecord(g.natureBase(archive), record) }));   // AUDIT TACT B2: a tree's trunk and crown
     }
   }
@@ -472,6 +476,7 @@ export function createPixelBuild(host) {
     const addFlat = (archive, record, x, y, z, skin = null) => {
       const c = [x, y, z];
       flatLog.push({ archive, record, c, ...skin });
+      if (skin?.farm) tagFarmCenter(c,skin.farm);
       if (skin?.wild != null) standsOnGround(c);   // FLORA-GROUND, THE RINGS: the wild's flats stand on the ground by its law - the kernel's woods and scatter, the roadside pairs' fallback
     };
     // WOD2: a flat the mod SCALES (LoadObject's `localScale *= scale`,
@@ -753,7 +758,9 @@ export function createPixelBuild(host) {
             z: locLocal[2] + b.originZ + npc.z,
           });
         }
-        const cropAt = blockCrops(homeTown,townHomes,b,farms,cropTargets);
+        let farmNode;
+        const cropAt = blockCrops(homeTown,townHomes,b,farms,cropTargets,node=>{farmNode=node;});
+        const animalAt = blockLivestock(homeTown,b,farms,cropTargets);
         for (const [n, flat] of blockFlats.entries()) {
           const lift = fabricLift(fabric, b.originX + flat.x, b.originZ + flat.z);   // AUDIT PROP-GROUND: a flat on the street its fabric lays stands on it
           // A4: every archive-201 town animal is an audio source
@@ -805,9 +812,10 @@ export function createPixelBuild(host) {
           const off = flat.archive === natureArchive || (hillSeat && isNatureArchive(flat.archive)) ? groundOffPlane(samples, avg, fx, fz) : 0;
           const hillY = hillSeat && isNatureArchive(flat.archive) ? NATURE_FLATS_Y + off - (blockY - locLocal[1]) : null;
           const fy = hillY !== null ? blockY + seatNatureFlat(hillSeat, flat.x, flat.z, hillY) : flat.archive === natureArchive ? locLocal[1] + flat.y + off : blockY + flat.y + lift;
+          farmNode = animalAt?.(flat,fx,fy,fz);
           const planted = cropAt?.(flat,fx,fy,fz,n);
-          if (planted) addFlat(planted[0], planted[1], fx, fy, fz);
-          else addFlat(flat.archive, flat.record, fx, fy, fz, { block, n });
+          if (planted) addFlat(planted[0], planted[1], fx, fy, fz, { farm: farmNode });
+          else addFlat(flat.archive, flat.record, fx, fy, fz, { block, n, farm: farmNode });
           // FLORA-GROUND, THE RINGS (scenes/floraSeat.js): a nature flat stood on the ground - the climate's, the plane's
           // band under it; a hill block's where no mound raised it - is drawn on the ground its pixel draws at every ring
           if (hillY !== null ? seatNatureFlat(hillSeat, flat.x, flat.z, hillY) === hillY : flat.archive === natureArchive) standsOnGround(flatLog[flatLog.length - 1].c);
@@ -1226,7 +1234,12 @@ export function createPixelBuild(host) {
     const batches = [];
     made.batches = batches;   // BUILD-FAIL1
     const forestGroups = new Map();   // PROF4: the nature groups' batches, by group - where a felled tree is sunk
-    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat,cropTargets);
+    let soil = null;
+    drawGardenBeds(pixelHomeFrames,townHomes,homeTown,lotOfFrame,addFlat,cropTargets,(x,y,z)=>{
+      soil ??= gardenMound();
+      addStatic(soil,trs(x,y,z,0,0,0),true);
+    },(x,z)=>surfaceHeightAt(samples,x,z));
+    if (soil) { await getTexture(SOIL_TEXTURE[0]); uploadRecord(SOIL_TEXTURE[0],SOIL_TEXTURE[1]); }
     const coverItems = [];   // TACT1: the pixel's solid flats, pixel-local, the centres by reference (a felled tree sinks its own)
     // LPT1: the pixel's low-poly trees - the handles its far pictures stand on (held until the pixel goes), and a group a
     // batch: its handle, its centres, which of them are the terrain's own. The set is made when the pixel comes near
@@ -1848,7 +1861,7 @@ export function groupFlats(log, pics) {
   const groups = new Map(), wild = new Set(), places = new Array(log.length);
   for (let j = 0; j < log.length; j++) {
     const [archive, record] = drawnFlat(pics[j][0], pics[j][1]);
-    const k = `${archive}_${record}`;
+    const k = `${archive}_${record}` + (farmCenter(log[j].c) ? '_farm' : '');
     let g = groups.get(k);
     if (!g) groups.set(k, (g = []));
     places[j] = [k, g.length];

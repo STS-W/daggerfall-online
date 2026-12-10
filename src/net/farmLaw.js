@@ -8,6 +8,7 @@ export const farmYield = (specs) => (specs?.[50] === 'gardener' ? 2 : 1);
 export const GARDEN_SLOTS = ['bed1', 'bed2', 'bed3', 'bed4'];
 const plantable = new Set([
   ...Object.entries(PLANT_GROUP_TEMPLATES).flatMap(([group, ids]) => ids.map((id) => `${group}:${id}`)),
+  'reagent:nectar',
   'food:apple',
   'food:orange',
   'food:mushroom',
@@ -90,16 +91,34 @@ export const farmSpot = (bed, plant) => bed?.spots?.[plant] ?? bed;
 export function publicPlants(plots) {
   const result = {};
   for (const [id, bed] of Object.entries(plots)) {
+    if (id === 'stock') {
+      result.stock = bed;
+      continue;
+    }
     const spots = Object.fromEntries(Object.entries(bed.spots ?? {}).map(([n, spot]) => [n, spot.material]));
     if (bed.offset || Object.keys(spots).length) {
       result[id] = {
         ...(bed.planted ? { material: bed.material } : {}),
-        ...(bed.offset ? { offset: bed.offset } : {}),
+        ...(bed.offset ? { offset: bed.offset, ...(bed.size ? { size: bed.size } : {}) } : {}),
         ...(Object.keys(spots).length ? { spots } : {}),
       };
     } else if (bed.planted) result[id] = bed.material;
   }
   return result;
+}
+
+export function publicFarmView(savedPlots, savedPicks, now) {
+  if ((!savedPlots || savedPlots === '{}') && (!savedPicks || savedPicks === '{}')) return {};
+  const plots = JSON.parse(savedPlots || '{}'),
+    rest = JSON.parse(savedPicks || '{}');
+  for (const [slot, bed] of Object.entries(plots))
+    for (const [i, spot] of Object.entries(bed.spots ?? {})) {
+      if (spot.ready > now) rest[slot + ':' + i] = Math.max(rest[slot + ':' + i] ?? 0, spot.ready);
+    }
+  return {
+    ...(savedPlots && savedPlots !== '{}' ? { plants: publicPlants(plots) } : {}),
+    ...(Object.keys(rest).length ? { farmRest: rest, farmNow: now } : {}),
+  };
 }
 
 export const farmRects = (profile) => (profile ? survey.shapes[profile.shape] : null);
@@ -110,27 +129,61 @@ export function farmFieldsForRead(map, key) {
   return Object.keys(survey.layouts).flatMap((layout) => farmRects(farmProperty(map, key, layout)) ?? []);
 }
 
-export const GARDEN_FOOT = [
-  [-0.6, -0.6],
-  [0.6, -0.6],
-  [0.6, 0.6],
-  [-0.6, 0.6],
+const gardens = [
+  [[0, 0]],
+  [
+    [-0.6, 0],
+    [0.6, 0],
+  ],
+  [
+    [-0.6, -0.5],
+    [0.6, -0.5],
+    [0, 0.6],
+  ],
+  [
+    [-0.6, -0.6],
+    [0.6, -0.6],
+    [0.6, 0.6],
+    [-0.6, 0.6],
+  ],
 ];
+export const gardenSpots = (size = 4) => (Number.isInteger(size) ? (gardens[size - 1] ?? []) : []);
+export const SOIL_RADIUS = 0.43;
+export function gardenFoot(size) {
+  const spots = gardenSpots(size);
+  if (!spots.length) return [];
+  const xs = spots.map((p) => p[0]),
+    zs = spots.map((p) => p[1]);
+  const l = Math.min(...xs) - SOIL_RADIUS,
+    r = Math.max(...xs) + SOIL_RADIUS,
+    t = Math.min(...zs) - SOIL_RADIUS,
+    b = Math.max(...zs) + SOIL_RADIUS;
+  return [
+    [l, t],
+    [r, t],
+    [r, b],
+    [l, b],
+  ];
+}
 
-// The yard host checks the building, roads and neighbors against the drawn world.
-// The account also bounds the submitted plot and enforces spacing between purchased beds.
-export function gardenRoom(offset, beds) {
-  return (
-    Array.isArray(offset) &&
-    offset.length === 2 &&
-    offset.every(Number.isFinite) &&
-    beds.every((b) => !b.offset || Math.abs(offset[0] - b.offset[0]) >= 1.2 || Math.abs(offset[1] - b.offset[1]) >= 1.2)
+export function gardenRoom(offset, beds, size = 4) {
+  if (!gardenSpots(size).length || !Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite))
+    return false;
+  return gardenSpots(size).every(([dx, dz]) =>
+    beds.every(
+      (b) =>
+        !b.offset ||
+        gardenSpots(b.size).every(
+          ([bx, bz]) =>
+            Math.hypot(offset[0] + dx - b.offset[0] - bx, offset[1] + dz - b.offset[1] - bz) >= 2 * SOIL_RADIUS,
+        ),
+    ),
   );
 }
-export function gardenOffsetOk(offset, profile, beds) {
+export function gardenOffsetOk(offset, profile, beds, size = 4) {
   return (
-    gardenRoom(offset, beds) &&
-    GARDEN_FOOT.every(([dx, dz]) => {
+    gardenRoom(offset, beds, size) &&
+    gardenFoot(size).every(([dx, dz]) => {
       const x = offset[0] + dx,
         z = offset[1] + dz;
       return Math.max(Math.abs(x), Math.abs(z)) <= DECOR_YARD_POS_MAX || inField(farmRects(profile), x, z);
@@ -139,9 +192,19 @@ export function gardenOffsetOk(offset, profile, beds) {
 }
 
 /** Number of independently pickable models in the surveyed bed. */
-export function farmPlantCount(profile, slot) {
-  if (GARDEN_SLOTS.includes(slot)) return GARDEN_FOOT.length;
+export function farmPlantCount(profile, slot, plots = null) {
+  if (GARDEN_SLOTS.includes(slot)) return gardenSpots(plots?.[slot]?.size).length;
   if (!profile) return 0;
   const beds = [...profile.crops.map((r) => `crop${r}`), ...profile.fields.map((cell) => `field${cell}`)];
   return profile.sizes[beds.indexOf(slot)] ?? 0;
+}
+
+// Spot numbers come from the block's draw order. A field split between two
+// properties keeps those numbers so already planted spots retain their identity.
+export function farmHasSpot(profile, slot, plant, plots = null) {
+  if (!Number.isSafeInteger(plant) || plant < 0) return false;
+  const ranges = profile?.ranges?.[slot];
+  return ranges
+    ? ranges.some(([start, end]) => plant >= start && plant < end)
+    : plant < farmPlantCount(profile, slot, plots);
 }

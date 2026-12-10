@@ -2,15 +2,28 @@
 
 ## Tending a garden
 
-At an ordinary house, stand on clear ground inside your own yard and choose **Decorate → Place garden here**. This prepares four individual soil spots. Each home has room for four gardens. At a farmhouse, the built-in plants are already usable.
+Aim at clear ground in your yard, open **Decorate**, select one to four soil spots, and choose **Place garden**. A raised dirt mound marks each spot. When the crosshair has no ground in reach, the garden goes at your feet. Existing gardens keep their four spots. Each home has room for four gardens. At a farmhouse, the built-in plants are already usable.
 
-Interact with a soil spot or choose **Replace plant** on an existing crop to open its planting container. Choose one of the plantable items in your backpack or carried Materials Bag, or drag it onto the spot. Confirm to consume one unit and close the container. Cancel leaves the item in your possession. Apples, oranges, mushrooms and both groups of plant ingredients can be planted. A planted item cannot be taken back. Replacing it discards the previous crop and starts a full growth cycle for that spot. The confirmation shows how long the new crop will take.
+Interact with a soil spot or choose **Replace plant** on an existing crop to open its planting container. Choose one of the plantable items in your backpack or carried Materials Bag, or drag it onto the spot. Confirm to consume one unit and close the container. Cancel leaves the item in your possession. Apples, oranges, mushrooms, nectar and both groups of plant ingredients can be planted. Nectar grows as yellow flowers in six real days. A planted item cannot be taken back. Replacing it discards the previous crop and starts a full growth cycle for that spot. The confirmation shows how long the new crop will take.
 
 Walk up to a ripe plant, aim at it, and use the normal gathering interaction. Pick common plants and food by hand. Higher-tier herbs use the same Herbalism rank, sickle and steady-hand action as wild herbs. Baskets cannot search planted crops. Nearby ripe plants use the herbalism marker. Looking at a growing plant shows its remaining time.
 
 Growth takes **2 real days for tier 1**, **4 for tier 2**, and **6 for tier 3**. Apples, oranges, and mushrooms are tier 1. Herbs use the material’s own tier. The same interval applies after planting and after each harvest.
 
-Each plant yields one unit into the character's Stores, or two if the character has the Gardener Herbalism perk at harvest. This applies to every crop tier, including food and built-in fields. If the Stores lack room for the whole harvest, the plant stays ripe. Each plant regrows independently. Picking leaves the crop in the soil for the next harvest. Replanting changes the artwork of the selected spot. Each successful pick earns 10% of the corresponding wild herb-picking XP regardless of yield, including clean-pick and Firmament modifiers. The character keeps fractional tenths between picks. For example, two common plants worth 15 wild XP each award 3 Herbalism XP in total.
+Each plant yields one unit into the character's Stores, or two if the character has the Gardener Herbalism perk at harvest. This applies to every crop tier, including food and built-in fields. If the Stores lack room for the whole harvest, the plant stays ripe. Each plant regrows independently. Picking hides that plant until its next harvest. Its dirt mound stays available for planting. Replanting changes the artwork of the selected spot. Each successful pick earns 10% of the corresponding wild herb-picking XP regardless of yield, including clean-pick and Firmament modifiers. The character keeps fractional tenths between picks. For example, two common plants worth 15 wild XP each award 3 Herbalism XP in total.
+
+## Livestock
+
+Aim at an animal in your own yard with a usable Skinning Knife in your pack. Complete the usual Hunting trace. One successful harvest uses one point of knife condition and earns one tenth of a tier-one wild skinning award, with fractional XP kept between harvests. The animal disappears for three real days and returns to the same spot.
+
+| Livestock | Materials per harvest |
+| --- | --- |
+| Cattle | One Cured Leather and one Meat |
+| Pig | One Meat and one Tooth |
+| Sheep | One Wool and one Meat |
+| Chicken | One Meat |
+
+Only animals already present on the lot are initially available. In Northmoor's Vanpath, Beautiful Villages places sheep art in residential block `RESIAS04.RMB`. The sheep within the normal home yard belongs to building record 0. An owner can also stand on open ground, select a species in **Decorate**, and choose **Buy and place here** for 200 gold. Purchased animals have the same yields and respawn interval as existing ones.
 
 ## Identifying land and crops
 
@@ -19,15 +32,15 @@ Each plant yields one unit into the character's Stores, or two if the character 
 | `FARMAA00.RMB` | The purchasable farmhouse is building record 6. The earlier house-shaped records lack a usable interior. |
 | `FARMAA01.RMB` through `FARMAA09.RMB` | The purchasable house is record 0. Each archive 301 crop model is an individually plantable spot. |
 | `FARMBA00.RMB` through `FARMBA09.RMB` | The town packs use the same main-house record convention. The survey checks the interior and online sale eligibility. |
-| `FARMAA10.RMB` through `FARMAA13.RMB`, and the corresponding `FARMBA` blocks | The town packs place crop prefabs 53211 through 53214 in these blocks. Each occupied field block belongs to the nearest farmhouse in that layout. Its plants can be replaced individually. Ties go to the smaller building key. |
+| `FARMAA10.RMB` through `FARMAA13.RMB`, and the corresponding `FARMBA` blocks | The town packs place crop prefabs 53211 through 53214 in these blocks. Each crop prefab is assigned to the nearest eligible farm building by the distance from its centre to the building footprint. A house wins a tie with a windmill. Its plants can be replaced individually. |
 
-The classic Bay contains 1,841 such locations, including 237 named orchards and 250 named plantations. These names share farm block families. Lhugin Orchard uses `FARMAA00`. The F'isun Plantation uses `FARMAA04`. Town packs can move the house and add fields. For example, Beautiful Villages places Rlictta Grange in `FARMBA07` and attaches three field blocks. Caarcun Manor has a field of 484 plants in the enhanced layout. Picking the entire ripe field takes 484 gathering actions and yields 484 units, or 968 with Gardener. The provincial countryside inherits 34,130 farm locations from classic Bay templates.
+The classic Bay contains 1,841 such locations, including 237 named orchards and 250 named plantations. These names share farm block families. Lhugin Orchard uses `FARMAA00`. The F'isun Plantation uses `FARMAA04`. Town packs can move the house and add fields. With Beautiful Villages enabled, Charken Manor’s house has 427 soil spots and its windmill has 1,221. Garin Manor has two 198-plant fields in the same block. The nearer house and windmill each own one. A mill needs a purchasable building record to own a field. Caarcun Manor has a field of 484 plants in the enhanced layout. Picking the entire ripe field takes 484 gathering actions and yields 484 units, or 968 with Gardener. The provincial countryside inherits 34,130 farm locations from classic Bay templates.
 
-A property's base yard comes from its building frame in `src/scenes/homeYards.js`. Surveyed fields add rectangles relative to that frame. The gaps between separate fields stay outside the lot unless another part of the lot covers them. Roads, neighboring houses and their yard margins still apply. Ordinary homes keep their existing lot. The general furniture coordinate limit of 256 metres still applies to a decoration. Agricultural beds can extend farther.
+A property's base yard comes from its building frame in `src/scenes/homeYards.js`. Surveyed fields add rectangles relative to that frame. The gaps between separate fields stay outside the lot unless another part of the lot covers them. Roads, neighboring houses and their yard margins still apply. Ordinary homes keep their existing lot.
 
 Built-in beds retain Daggerfall's authored pictures and begin growing from the purchase time. The starting harvest maps those pictures to existing ingredients. Replanting switches the selected billboard to the new material’s world art.
 
-Each harvestable soil spot sold with a farmhouse adds 500 gold to the house's base price, up to a total of 500,000 gold. The count includes plants at the house and in its outlying fields. For example, The Shust Farmstead has a base price of 83,900 gold and 68 spots in the classic layout, bringing its purchase price to 117,900 gold. Explicit listings take precedence. Resale refunds use the price actually paid.
+Each built-in soil spot adds 500 gold and each built-in livestock spawn adds 200 gold to its owning property's base price, up to a total of 500,000 gold. The Shust Farmstead has a base price of 83,900 gold, 68 soil spots and five cattle in the classic layout, bringing its purchase price to 118,900 gold. Explicit listings take precedence. Resale refunds use the price actually paid.
 
 ## Gathering and lake fishing
 

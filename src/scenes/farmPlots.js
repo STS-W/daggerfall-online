@@ -1,7 +1,8 @@
+import { FARM_ANIMALS, farmSpecies } from '../net/farmAnimals.js';
 import { templateByIndex } from '../systems/item/itemTemplates.js';
 import { homeDecorShownHere } from '../systems/online/homeMute.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
-import { farmTown, canPlant, GARDEN_SLOTS, GARDEN_FOOT } from '../net/farmLaw.js';
+import { farmTown, farmHasSpot, canPlant, GARDEN_SLOTS, gardenSpots } from '../net/farmLaw.js';
 import { makeBuildingKey } from '../systems/talk/talkTopics.js';
 
 export function cropPicture(material) {
@@ -9,7 +10,7 @@ export function cropPicture(material) {
   if (material === 'food:apple') return [213, 1];
   if (material === 'food:orange') return [213, 0];
   if (material === 'food:mushroom') return [504, 23];
-  const herb = templateByIndex(Number(material.split(':')[1]));
+  const herb = templateByIndex(material === 'reagent:nectar' ? 11 : Number(material.split(':')[1]));
   return herb ? [herb.worldTextureArchive, herb.worldTextureRecord] : null;
 }
 
@@ -27,11 +28,23 @@ export function plantSignature(homes, map) {
 
 // The same pass that draws a plant records its target in pixel-local metres.
 const BUCKET = 8;
-function addTarget(index, map, bk, slot, plant, x, y, z) {
+function addTarget(index, map, bk, slot, plant, x, y, z, species = null) {
   if (!index) return;
   const bucket = `${Math.floor(x / BUCKET)},${Math.floor(z / BUCKET)}`;
   if (!index.has(bucket)) index.set(bucket, []);
-  index.get(bucket).push({ map, bk, slot, plant, x, y, z, key: `crop:${map}:${bk}:${slot}:${plant}` });
+  const node = {
+    map,
+    bk,
+    slot,
+    plant,
+    x,
+    y,
+    z,
+    ...(species ? { species } : {}),
+    key: `crop:${map}:${bk}:${slot}:${plant}`,
+  };
+  index.get(bucket).push(node);
+  return node;
 }
 
 export function nearbyCrops(entry, feet, tr) {
@@ -52,58 +65,103 @@ export function nearbyCrops(entry, feet, tr) {
   return out;
 }
 
-export function blockCrops(map, homes, block, town, index = null) {
-  if (!index && !homes?.size) return null;
-  const parcels = town ?? farmTown(map, homeClaimLayout(map));
-  const cell = block.x * 8 + block.y;
-  for (const [key, farm] of parcels ?? []) {
-    const home = homes?.get(key);
-    const plants = home?.plants && homeDecorShownHere(home, map) ? home.plants : {};
-    const record = farm.block.endsWith('00.RMB') ? 6 : 0;
-    if (block.blockName === farm.block && makeBuildingKey(block.x, block.y, record) === key) {
-      const count = new Map();
-      return (flat, x, y, z, n) => {
-        if (flat.archive !== 301 || (n != null && n >= block.dfBlock.rmbBlock.miscFlatObjectRecords.length))
-          return null;
-        const slot = `crop${flat.record}`,
-          plant = count.get(slot) ?? 0;
-        count.set(slot, plant + 1);
-        addTarget(index, map, key, slot, plant, x, y, z);
-        return plantedPicture(plants, slot, plant);
-      };
-    }
-    if (/^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName) && farm.fields.includes(cell)) {
-      const slot = `field${cell}`;
-      return (flat, x, y, z, n) => {
-        if (flat.archive !== 301 && !(flat.archive === 511 && flat.record === 22)) return null;
-        // The surveyed field blocks contain only crop prefabs. Their grid order survives seasonal art changes.
-        const plant = n == null ? null : n - block.dfBlock.rmbBlock.miscFlatObjectRecords.length;
-        if (plant != null) addTarget(index, map, key, slot, plant, x, y, z);
-        return plantedPicture(plants, slot, plant);
-      };
-    }
+export function blockLivestock(map, block, town, index) {
+  const stock = [],
+    counts = {};
+  for (const [key, farm] of town ?? []) {
+    const record = farm.record ?? (farm.block.endsWith('00.RMB') ? 6 : 0);
+    if (farm.block === block.blockName && makeBuildingKey(block.x, block.y, record) === key && farm.animals)
+      stock.push([key, farm]);
   }
-  return null;
+  if (!stock.length) return null;
+  return (flat, x, y, z) => {
+    const species = farmSpecies(flat.archive, flat.record);
+    if (!species) return null;
+    const address = Math.round(flat.x * 100) + ',' + Math.round(flat.z * 100);
+    const ordinal = counts[species] ?? 0;
+    counts[species] = ordinal + 1;
+    for (const [key, farm] of stock) {
+      const plant = farm.addresses ? (farm.addresses[species]?.indexOf(address) ?? -1) : ordinal;
+      if (plant >= 0 && plant < (farm.animals[species]?.length ?? 0))
+        return addTarget(index, map, key, 'animal-' + species, plant, x, y, z, species);
+    }
+    return null;
+  };
 }
 
-export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = null) {
+export function blockCrops(map, homes, block, town, index = null, tag = null) {
+  if (!index && !homes?.size) return null;
+  const parcels = town ?? farmTown(map, homeClaimLayout(map));
+  const cell = block.x * 8 + block.y,
+    native = new Map(),
+    fields = [],
+    counts = new Map();
+  for (const [key, farm] of parcels ?? []) {
+    const home = homes?.get(key),
+      plants = home?.plants && homeDecorShownHere(home, map) ? home.plants : {};
+    const owner = { key, farm, plants };
+    const record = farm.record ?? (farm.block.endsWith('00.RMB') ? 6 : 0);
+    if (block.blockName === farm.block && makeBuildingKey(block.x, block.y, record) === key) {
+      for (const r of farm.crops) {
+        if (!native.has(r)) native.set(r, []);
+        native.get(r).push(owner);
+      }
+    }
+    if (/^FARM[AB]A1[0-3]\.RMB$/.test(block.blockName) && farm.fields.includes(cell)) fields.push(owner);
+  }
+  if (!native.size && !fields.length) return null;
+  return (flat, x, y, z, n) => {
+    const field = fields.length > 0;
+    if (field ? flat.archive !== 301 && !(flat.archive === 511 && flat.record === 22) : flat.archive !== 301)
+      return null;
+    const prefix = n == null ? 0 : block.dfBlock.rmbBlock.miscFlatObjectRecords.length;
+    if (!field && n != null && n >= prefix) return null;
+    const slot = field ? 'field' + cell : 'crop' + flat.record;
+    const plant = field ? (flat.farmPlant ?? (n == null ? null : n - prefix)) : (counts.get(slot) ?? 0);
+    if (!field) counts.set(slot, plant + 1);
+    for (const owner of field ? fields : (native.get(flat.record) ?? [])) {
+      if (plant != null && !farmHasSpot(owner.farm, slot, plant)) continue;
+      if (plant != null) {
+        const node = addTarget(index, map, owner.key, slot, plant, x, y, z);
+        if (node) tag?.(node);
+      }
+      return plantedPicture(owner.plants, slot, plant);
+    }
+    return null;
+  };
+}
+
+export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = null, mound = null, ground = null) {
   for (const [key, home] of homes ?? []) {
     if (!home.plants || !homeDecorShownHere(home, map)) continue;
     const frame = frames.get(key);
     if (!frame) continue;
+    const lot = lotOfFrame(frame);
+    if (!lot) continue;
+    for (const [plant, animal] of (home.plants.stock ?? []).entries()) {
+      const info = FARM_ANIMALS[animal.species];
+      if (!info) continue;
+      const x = frame.at[0] + animal.offset[0],
+        z = frame.at[2] + animal.offset[1],
+        y = ground?.(x, z) ?? frame.at[1] + lot.y;
+      const farm = addTarget(index, map, key, 'stock', plant, x, y, z, animal.species);
+      addFlat(info.picture[0], info.picture[1], x, y, z, { farm });
+    }
     for (const id of GARDEN_SLOTS) {
       const garden = home.plants[id];
       if (!garden?.offset) continue;
-      const lot = lotOfFrame(frame);
-      if (!lot || !Array.isArray(garden.offset)) continue;
+      if (!Array.isArray(garden.offset)) continue;
       const [x, z] = garden.offset;
-      for (const [plant, [dx, dz]] of GARDEN_FOOT.entries()) {
+      for (const [plant, [dx, dz]] of gardenSpots(garden.size).entries()) {
         const px = frame.at[0] + x + dx,
-          py = frame.at[1] + lot.y,
-          pz = frame.at[2] + z + dz;
-        const pic = plantedPicture(home.plants, id, plant) ?? [511, 22]; // Daggerfall’s field stubble marks prepared soil.
-        addFlat(pic[0], pic[1], px, py, pz);
-        addTarget(index, map, key, id, plant, px, py, pz);
+          pz = frame.at[2] + z + dz,
+          py = ground?.(px, pz) ?? frame.at[1] + lot.y;
+        mound?.(px, py, pz);
+        const pic = plantedPicture(home.plants, id, plant);
+        const farm = addTarget(index, map, key, id, plant, px, py, pz);
+        if (!pic) continue;
+        if (farm) addFlat(pic[0], pic[1], px, py, pz, { farm });
+        else addFlat(pic[0], pic[1], px, py, pz);
       }
     }
   }

@@ -885,7 +885,7 @@ export function createGatherHost(deps) {
     if (a.submit) {
       a.submit(report).then(
         r => answered(a, r, before),
-        () => hud.toast('Could not confirm the harvest. Check the plant again.'),
+        () => hud.toast('Could not confirm the harvest. Try again.'),
       );
       return;
     }

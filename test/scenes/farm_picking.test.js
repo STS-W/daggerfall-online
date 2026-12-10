@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { farmCropKind } from '../../src/scenes/farmCropHost.js';
 import { blockCrops, drawGardenBeds, nearbyCrops } from '../../src/scenes/farmPlots.js';
-import { farmTown, farmPlantCount, farmBeds } from '../../src/net/farmLaw.js';
+import { farmTown, farmPlantCount, farmBeds, farmHasSpot, farmRects, inField } from '../../src/net/farmLaw.js';
 import { createGatherHost } from '../../src/scenes/gatherHost.js';
-import { FT } from '../../src/systems/foraging/foragingLaw.js';
+import { SKINNING_KNIFE } from '../../src/net/professionLaw.js';
+import { FT, FORAGING_GROUP } from '../../src/systems/foraging/foragingLaw.js';
 import { setForagingHost, createForagingItem } from '../../src/systems/foraging/foragingInstall.js';
 import { CLIMATES, LOCATION_TYPES } from '../../src/formats/mapsFile.js';
 import { bootDoor, HAS_ARENA2 } from '../arena1Data.mjs';
@@ -37,8 +38,9 @@ test('a target is emitted for every garden model, authored crop and satellite fi
     homes,
     map,
     () => ({ y: 1 }),
-    (...a) => drawn.push(a.slice(2)),
+    (a, r) => assert.deepEqual([a, r], [213, 1]),
     garden,
+    (...at) => drawn.push(at),
   );
   const seeds = [...garden.values()].flat().sort((a, b) => a.plant - b.plant);
   assert.deepEqual(
@@ -203,45 +205,133 @@ test('looking at a ripe model uses the gather plaque and actual hand act; basket
   assert.match(kind.plan(kind.looseNodesOf({})[0], { entity, rank: () => 1 }).rest, /own yard/);
 });
 
+test('an owned sheep uses the hunting trace, wears the knife once, and leaves the gathering targets until respawn', async (t) => {
+  const calls = [],
+    awards = [];
+  const knife = { group: FORAGING_GROUP, templateIndex: SKINNING_KNIFE.templateIndex, currentCondition: 2 };
+  const entity = { items: [knife], stats: { intelligence: 60, agility: 60 } };
+  let seconds = 100,
+    mine = true,
+    due = 0;
+  const previous = setForagingHost({
+    world: () => ({
+      locationType: LOCATION_TYPES.TownVillage,
+      inLocationRect: true,
+      ownYard: mine,
+      carriedWeight: 0,
+      maxEncumbrance: 100,
+    }),
+  });
+  t.after(() => setForagingHost(previous));
+  const kind = farmCropKind({
+    livestock: true,
+    book: { storesWorkable: () => 0, applyFarmResult: (_actor, d) => awards.push(d) },
+    nearby: () => [{ map: 1, bk: 6, slot: 'animal-sheep', species: 'sheep', plant: 0, key: 'sheep' }],
+    yard: () => (mine ? { mapId: 1, bk: 6 } : null),
+    home: () => ({ own: mine }),
+    character: () => 'farmer',
+    version: () => 1,
+    now: () => seconds * 1000,
+    planting: {
+      act: ({ reserve, call }) => {
+        assert.equal(typeof reserve(), 'function');
+        return call({ seq: 4 });
+      },
+    },
+    request: async (_map, _key, op) => {
+      if (op.action === 'status')
+        return {
+          ok: true,
+          data: {
+            now: seconds,
+            beds: [{ id: 'bed1' }],
+            picks: due ? [{ slot: 'animal-sheep', plant: 0, ready_at: due }] : [],
+          },
+        };
+      calls.push(op);
+      due = seconds + 3 * 86400;
+      return { ok: true, data: { ready: due, material: 'cloth:wool', qty: 1 } };
+    },
+  });
+  const nodes = () => kind.looseNodesOf({ entity });
+  assert.deepEqual(kind.looseNodesOf({ entity: { items: [] } }), []);
+  nodes();
+  await turn();
+  const node = nodes()[0],
+    ctx = { entity, rank: () => 1, tool: SKINNING_KNIFE.templateIndex };
+  const plan = kind.plan(node, ctx);
+  assert.equal(plan.ready, true);
+  const started = kind.start(node, plan, ctx);
+  assert.equal(typeof started.act.tick, 'function');
+  assert.equal(started.heldByUse, true);
+  await started.submit({ clean: true });
+  assert.equal(calls[0].action, 'skin');
+  assert.equal(knife.currentCondition, 1);
+  assert.equal(awards[0].material, 'cloth:wool');
+  assert.deepEqual(nodes(), []);
+  seconds = due;
+  assert.equal(nodes().length, 1);
+  mine = false;
+  assert.deepEqual(nodes(), []);
+});
+
 test(
   'classic farm and enhanced grange and manor models keep their surveyed IDs across seasons',
   { skip: !HAS_ARENA2 && 'ARENA2_PATH not set' },
   async () => {
     installTownStandIns();
-    for (const [name, map, key, packs] of [
-      ['The Shust Farmstead', 20320547, 6, false],
-      ['Rlictta Grange', 39204823, 65792, true],
-      ['Caarcun Manor', 382613, 65792, true],
+    for (const [name, map, packs] of [
+      ['The Shust Farmstead', 20320547, false],
+      ['Rlictta Grange', 39204823, true],
+      ['Caarcun Manor', 382613, true],
+      ['Garin Manor', 68575045, true],
+      ['Charken Manor', 117869111, true],
     ]) {
       const { maps, blocks } = await bootDoor({ packs, arena: false });
       const region = maps.getRegion(0);
       const loc = maps.getLocation(0, region.mapNameLookup.get(name));
       assert.equal(loc?.mapTableData?.mapId, map, name);
       const town = farmTown(map, packs ? 'beautiful-cities+beautiful-villages' : null);
-      const profile = town.get(key);
       const layout = layoutLocation(loc, maps, blocks, { enhanced: packs });
-      const targets = (archive) => {
+      const targets = (archive, solid = null) => {
         const index = new Map();
         for (const b of layout.blocks) {
           const add = blockCrops(map, null, b, town, index);
           if (!add) continue;
-          for (const [i, flat] of collectBlockFlats(b.dfBlock, archive).entries())
+          for (const [i, flat] of collectBlockFlats(b.dfBlock, archive, { solid }).entries())
             add(flat, b.originX + flat.x, flat.y, b.originZ + flat.z, i);
         }
-        return [...index.values()].flat().filter((n) => n.bk === key);
+        return [...index.values()].flat();
       };
       const summer = targets(504);
       assert.deepEqual(targets(505), summer);
-      for (const { id } of farmBeds(profile).filter((b) => b.material)) {
-        const ids = summer
-          .filter((n) => n.slot === id)
-          .map((n) => n.plant)
-          .sort((a, b) => a - b);
-        assert.deepEqual(
-          ids,
-          Array.from({ length: farmPlantCount(profile, id) }, (_, i) => i),
-          name + ' ' + id,
+      const physical = new Set();
+      for (const [key, profile] of town) {
+        const b = layout.blocks.find(
+          (b) => b.blockName === profile.block && b.x === ((key >> 16) & 255) && b.y === ((key >> 8) & 255),
         );
+        const record = profile.record ?? (profile.block.endsWith('00.RMB') ? 6 : 0);
+        const frame = b.layout.models.find((model) => model.recordIndex === record).recordAt;
+        for (const { id } of farmBeds(profile).filter((b) => b.material)) {
+          const nodes = summer.filter((n) => n.bk === key && n.slot === id);
+          assert.equal(nodes.length, farmPlantCount(profile, id), name + ' ' + id);
+          for (const n of nodes) {
+            assert.ok(farmHasSpot(profile, id, n.plant), n.key);
+            assert.ok(inField(farmRects(profile), n.x - b.originX - frame[0], n.z - b.originZ - frame[2]), n.key);
+            const physicalSpot = [n.x, n.z, id, n.plant].join('/');
+            assert.ok(!physical.has(physicalSpot), 'two owners for ' + physicalSpot);
+            physical.add(physicalSpot);
+          }
+        }
+      }
+      if (name === 'Garin Manor') {
+        const split = summer.filter((n) => n.slot === 'field9');
+        assert.equal(split.length, 396);
+        assert.ok(split.every((n) => n.bk === (n.plant < 198 ? 256 : 131329)));
+        let i = 0;
+        const clipped = targets(504, () => ++i % 3 === 0).filter((n) => n.slot === 'field9');
+        assert.ok(clipped.length > 198 && clipped.length < split.length);
+        assert.ok(clipped.every((n) => n.bk === (n.plant < 198 ? 256 : 131329)));
       }
       if (name === 'Caarcun Manor')
         assert.ok(

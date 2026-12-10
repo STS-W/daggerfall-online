@@ -144,6 +144,25 @@ export function trackerMarks(foes, at) {
   return out;
 }
 
+// Both wild bodies and property livestock use the same knife trace and checks.
+export function startSkinningTrace(tier, harvest, { entity, rank, keyLabel = (_action) => 'E', tool = null, byPress = false }) {
+  const used = tool ?? (byPress || null);   // PROF-MENU: a click's or a list's press holds the knife as its Use does
+  const refusal = actChecksRefusal(KNIFE_CHECKS, KNIFE_REFUSALS);
+  if (refusal) return { refused: refusal };
+  return {
+    act: createTraceAct({
+      tier, rank: rank('hunting'),
+      band: knifeBand({ intelligence: liveStat(entity, 'intelligence'), agility: liveStat(entity, 'agility') }),
+      gentle: getPref('gentleActs') === true,
+    }),
+    // the key the meter says to hold - TOUCH-HOLD: none when the knife's Use holds it, as the Sickle's holds the steady
+    // hand (the crosshair drawn by the mouse, the right stick or a finger's swipe, no key held)
+    harvest, tool: foragingToolIn(entity, SKINNING_KNIFE.templateIndex), profession: 'hunting', label: used ? '' : keyLabel('Interact'),
+    heldByUse: !!used,
+    hand: (a) => (a.tool ? KNIFE_HAND : null),
+  };
+}
+
 /** The foe's name as DFU gives it ("Grizzly Bear"). */
 const foeName = (mobileType) => enemyDisplayName(mobileType) ?? 'body';
 
@@ -225,23 +244,14 @@ export function huntKind({ book, bodies, openLoot = null, trophy = null }) {
       const search = huntPlan({ body: b, taken: false, counting: false, rank: 0, storesFull: () => false, high: 0, loot: true });
       return [skin, { ...search, profession: 'hunting', id: 'search', ...(key ? { open: () => openLoot?.(key) } : {}) }];
     },
-    start(b, plan, { entity, rank, keyLabel, tool = null, byPress = false }) {
-      const used = tool ?? (byPress || null);   // PROF-MENU: a click's or a list's press holds the knife as its Use does
-      const refusal = actChecksRefusal(KNIFE_CHECKS, KNIFE_REFUSALS);
-      if (refusal) return { refused: refusal };
+    start(b, plan, ctx) {
+      const start = startSkinningTrace(b.tier, plan.harvest, ctx);
+      if (start.refused) return start;
+      skinned.set(b.key, b.foe);
       return {
-        act: createTraceAct({
-          tier: b.tier, rank: rank('hunting'),
-          band: knifeBand({ intelligence: liveStat(entity, 'intelligence'), agility: liveStat(entity, 'agility') }),
-          gentle: getPref('gentleActs') === true,
-        }),
-        // the key the meter says to hold - TOUCH-HOLD: none when the knife's Use holds it, as the Sickle's holds the steady
-        // hand (the crosshair drawn by the mouse, the right stick or a finger's swipe, no key held)
-        harvest: plan.harvest, tool: foragingToolIn(entity, SKINNING_KNIFE.templateIndex), profession: 'hunting', label: used ? '' : keyLabel('Interact'),
-        heldByUse: !!used,
-        ask: (skinned.set(b.key, b.foe), { foe: b.foe }),   // the harvest names the foe the body is (PROF0 6: the tier is the client's claim)
+        ...start,
+        ask: { foe: b.foe },
         material: b.hide,   // AUDIT BAG1 B4: the hide the foe gives, for the held count
-        hand: (a) => (a.tool ? KNIFE_HAND : null),
       };
     },
     /** The account's day, as the chip says it: its hides today (CAP-OFF: against no cap). */

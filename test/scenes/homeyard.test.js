@@ -98,7 +98,7 @@ test('HOME-YARD the service: a yard\'s piece placed with `yard`, under its own c
 
 /** A fake world: one town pixel at 0,0 translated `t`, a home (key 300) whose frame stands at 10, 0, 10 with a footprint
  *  8 by 6, and a neighbour (key 301) east of it. */
-function world({ own = true, pieces = [piece()] } = {}) {
+function world({ own = true, pieces = [piece()], farm = null } = {}) {
   const t = [0, 0, 0];
   const homeFrames = new Map([[300, { at: [10, 0, 10], box: [6, 0, 7, 14, 6, 13] }], [301, { at: [30, 0, 10], box: [26, 0, 7, 34, 6, 13] }]]);
   const built = new Map([['0,0', { px: 0, py: 0, homeTown: 7, homeFrames, homeRegion: 17 }]]);
@@ -111,7 +111,7 @@ function world({ own = true, pieces = [piece()] } = {}) {
     move: async (b) => { writes.push(['move', b]); return { ok: true, data: {} }; },
     remove: async (b) => { writes.push(['remove', b]); return { ok: true, data: {} }; },
   };
-  const homes = { homeAt: (m, k) => (k === 300 ? { owner: 'Olga', own, look: null } : k === 301 ? { owner: 'Tomas', own: false } : null) };
+  const homes = { farm, homeAt: (m, k) => (k === 300 ? { owner: 'Olga', own, look: null } : k === 301 ? { owner: 'Tomas', own: false } : null) };
   const feet = { at: [18, 0, 10] };
   const collider = {
     addMesh: (k, pos, idx, m) => buckets.push([k, m[12], m[14]]), removeBucket: () => {},
@@ -263,4 +263,20 @@ test('settlement gathering uses the owner’s actual open yard, including its ed
   const visitor=world({own:false});
   visitor.yards.frame({dt:1,cam,overlayUp:false});
   assert.equal(visitor.yards.personalYardAt([18,0,10]),null);
+});
+
+
+test('the yard Decorate panel places the selected number of soil spots and closes after the service accepts',async()=>{
+  const sent=[];
+  const w=world({pieces:[], farm:async (map,key,body)=>{sent.push([map,key,body]);return {ok:true};}});
+  w.yards.frame({dt:1,cam,overlayUp:false}); await settle(); await settle();
+  w.yards.frame({dt:1,cam,overlayUp:false});
+  const tool=w.yards.tool(); assert.equal(tool.openPanel(),true);
+  const nodes=[];
+  (function visit(n){ nodes.push(n); for (const c of n.children??[]) visit(c); })(w.doc.body);
+  nodes.find(n=>n.getAttribute?.('aria-label')==='Garden size').value='2';
+  nodes.find(n=>n.tag==='button' && n.textContent==='Place garden').fire('click');
+  await settle(); await settle();
+  assert.deepEqual(sent,[[7,300,{action:'place-garden',size:2,offset:[8,0]}]]);
+  assert.equal(tool.panelOpen(),false);
 });

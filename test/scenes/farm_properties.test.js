@@ -7,10 +7,11 @@ import { lotOfFrame, yardWhyNot } from '../../src/scenes/homeYards.js';
 import { decorYardPlaceOf } from '../../src/net/decorLaw.js';
 import survey from '../../src/net/farmProperties.json' with { type: 'json' };
 
-test('every surveyed farmhouse price includes 500 gold per harvestable spot up to 500,000 gold total', () => {
+test('every surveyed farmhouse price includes 500 gold per soil spot and 200 per livestock spawn up to 500,000 gold total', () => {
   for (const farm of survey.profiles) {
     const spots = farm.sizes.reduce((total, count) => total + count, 0);
-    assert.equal(farm.price, Math.min(500_000, farm.base + 500 * spots), farm.block);
+    const animals = Object.values(farm.animals).reduce((total, points) => total + points.length, 0);
+    assert.equal(farm.price, Math.min(500_000, farm.base + 500 * spots + 200 * animals), farm.block);
   }
 });
 
@@ -20,7 +21,7 @@ test('classic farmhouse, provincial template and ordinary house resolve to the c
     farm = farmProperty(map, key);
   assert.equal(farm.block, 'FARMAA00.RMB');
   assert.equal(farmProperty(survey.provinces[map][0], key), farm);
-  assert.equal(farm.price, 117_900); // 83,900 base and 68 spots.
+  assert.equal(farm.price, 118_900); // 83,900 base, 68 spots, five cattle.
   assert.equal(homeListedPrice(map, key, 100), farm.price);
   assert.equal(homeGroundPrice(map, key, farm.price, 1, 1), farm.base);
   assert.equal(homeGroundPrice(map, key, 97_900, 1, 1), farm.base); // The same house bought at its earlier price.
@@ -76,4 +77,73 @@ test('Beautiful Villages attaches the outlying crop blocks to Rlictta Grange and
     assert.deepEqual(picture({ archive, record }), cropPicture('p2:30'));
   assert.equal(picture({ archive: 201, record: 2 }), null);
   assert.equal(farmTown(39204823, {}), null);
+});
+
+test('crop and livestock batches hide only picked instances and restore them on the deadline', async () => {
+  const { tagFarmCenter, registerFarmBatch, refreshFarmSprites } = await import('../../src/scenes/farmVisibility.js');
+  const p = [
+      [4, 1, 1],
+      [6, 1, 1],
+      [8, 1, 1],
+    ],
+    batch = {},
+    calls = [];
+  for (const [i, c] of p.entries()) tagFarmCenter(c, { bk: 6, slot: i === 2 ? 'animal-sheep' : 'crop3', plant: i });
+  registerFarmBatch(batch, p);
+  const homes = new Map([[6, { farmRest: { 'crop3:0': 12, 'animal-sheep:2': 14 } }]]);
+  const draw = (now) =>
+    refreshFarmSprites([batch], homes, now, 1, { moveBillboardBatch: (b, c) => calls.push(c.map((q) => q[1])) });
+  draw(10);
+  draw(11);
+  draw(12);
+  draw(13);
+  draw(14);
+  assert.deepEqual(calls, [
+    [-1023, 1, -1023],
+    [1, 1, -1023],
+    [1, 1, 1],
+  ]);
+});
+
+test('garden mounds and soil interactions use the selected size and actual terrain height', async () => {
+  const { gardenMound } = await import('../../src/scenes/gardenMound.js');
+  assert.ok(Math.max(...gardenMound().positions) > 0);
+  assert.deepEqual(cropPicture('reagent:nectar'), [254, 12]);
+  for (const size of [1, 2, 3, 4]) {
+    const mounds = [],
+      index = new Map(),
+      home = { mine: true, plants: { bed1: { size, offset: [4, 5] } } };
+    drawGardenBeds(
+      new Map([[6, { at: [0, 0, 0] }]]),
+      new Map([[6, home]]),
+      42,
+      () => ({ y: -2 }),
+      () => assert.fail('empty spot'),
+      index,
+      (...v) => mounds.push(v),
+      () => 9,
+    );
+    assert.equal(mounds.length, size);
+    assert.deepEqual(
+      [...index.values()]
+        .flat()
+        .map((n) => [n.x, n.y, n.z])
+        .sort(),
+      mounds.sort(),
+    );
+    assert.ok(mounds.every((v) => v[1] === 9));
+  }
+});
+
+test('a closer mill owns the field, and an equidistant farmhouse wins independently of input order', async () => {
+  const { nearestFieldOwner } = await import('../../tools/farmFieldOwnership.mjs');
+  const house = { key: 16, mill: false, box: [0, 0, 4, 4] },
+    mill = { key: 1, mill: true, box: [12, 0, 16, 4] };
+  for (const candidates of [
+    [house, mill],
+    [mill, house],
+  ]) {
+    assert.equal(nearestFieldOwner([7, 1, 9, 3], candidates), house);
+    assert.equal(nearestFieldOwner([9, 1, 11, 3], candidates), mill);
+  }
 });

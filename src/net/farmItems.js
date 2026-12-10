@@ -21,6 +21,7 @@ export function plantingMaterial(item) {
     (item.stackCount != null && (!Number.isSafeInteger(item.stackCount) || item.stackCount < 1))
   )
     return null;
+  if (item.group === 'MiscellaneousIngredients1' && item.templateIndex === 63) return 'reagent:nectar';
   if (item.group === FORAGING_GROUP) return foods.get(item.templateIndex) ?? null;
   const group = Object.keys(PLANT_GROUPS).find((key) => PLANT_GROUPS[key] === item.group);
   const key = group && group + ':' + item.templateIndex;
