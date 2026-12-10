@@ -303,6 +303,7 @@ test('a garden opens the furniture preview and saves the adjusted mounds only on
   const sent = [];
   const w = world({
     pieces: [],
+    realm: async (act) => { act.reserve(); return act.call({}); },
     farm: async (map, key, body) => {
       sent.push([map, key, body]);
       return { ok: true };
@@ -319,7 +320,9 @@ test('a garden opens the furniture preview and saves the adjusted mounds only on
     nodes.push(n);
     for (const c of n.children ?? []) visit(c);
   })(w.doc.body);
-  nodes.find((n) => n.getAttribute?.('aria-label') === 'Garden size').value = '2';
+  const sizes = nodes.find((n) => n.getAttribute?.('aria-label') === 'Garden size');
+  assert.deepEqual(sizes.children.map(o=>o.textContent),['1 soil spot (200 gold)','2 soil spots (400 gold)','3 soil spots (600 gold)','4 soil spots (800 gold)']);
+  sizes.value = '2';
   nodes.find((n) => n.tag === 'button' && n.textContent === 'Place garden').fire('click');
   await settle();
   await settle();
@@ -330,12 +333,14 @@ test('a garden opens the furniture preview and saves the adjusted mounds only on
   tool.placer().rescale(true);
   w.yards.frame({ dt: 0.016, cam, overlayUp: false });
   const piece = tool.ghost();
-  assert.ok(piece);
+  assert.equal(piece.scale, 1);
+  assert.equal(w.gold.n, 5000);
   assert.equal(tool.why(), null);
   assert.equal(await tool.commit(), true);
   assert.deepEqual(sent, [
-    [7, 300, { action: 'place-garden', size: 2, offset: [piece.pos[0], piece.pos[2]], yaw: 90, scale: piece.scale }],
+    [7, 300, { action: 'place-garden', size: 2, offset: [piece.pos[0], piece.pos[2]], yaw: 90, realm: {} }],
   ]);
+  assert.equal(w.gold.n, 4600);
   assert.equal(tool.panelOpen(), false);
 });
 
@@ -344,7 +349,8 @@ test('the Move control previews a planted garden at the cursor and keeps its pre
   const writes = [];
   const w = world({
     pieces: [],
-    plants: { bed1: from },
+    plants: { bed7: from },
+    realm: async (act) => { act.reserve(); return act.call({}); },
     farm: async (map, bk, body) => {
       writes.push(body);
       return { ok: true };
@@ -369,12 +375,13 @@ test('the Move control previews a planted garden at the cursor and keeps its pre
     .children.find((n) => n.tag === 'button' && n.textContent === 'Move')
     .fire('click');
   frame();
-  assert.equal(tool.ghost().scale, 0.75);
+  assert.equal(tool.ghost().scale, 1);
   assert.equal(tool.ghost().rot[0], 90);
   assert.deepEqual(writes, []);
   assert.equal(await tool.commit(), true);
   assert.equal(writes[0].action, 'move-farm');
-  assert.equal(writes[0].slot, 'bed1');
+  assert.equal(writes[0].slot, 'bed7');
+  assert.equal(writes[0].scale, undefined);
   assert.deepEqual(writes[0].from, { offset: [-7, 2], size: 2, yaw: 90, scale: 0.75 });
   assert.equal(writes[0].size, 3);
   assert.notDeepEqual(writes[0].offset, from.offset);

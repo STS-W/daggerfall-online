@@ -475,7 +475,7 @@ export async function moveDecor(ctx, player, { mapId, buildingKey, character, id
   if (was.station === 'vendor' && (pl.station ?? null) !== 'vendor' && await vendorStocked(db, mapId, id)) return { error: 'vendor-stocked' };
   if (row.yard === 1 && !decorYardPlaceOf(pl, fields)) return { error: 'bad-decor' };   // HOME-YARD: a yard's piece stays a yard's
   if (row.yard === 1 && !decorYardHighOk(pl)) return { error: 'yard-high' };   // YARD-HEIGHT: nor moved up into a tower
-  if (farm && !furnitureClearsFarm(pl,profile,JSON.parse(farm.farm_plots))) return {error:'bad-garden-site'};
+  if (farm && !furnitureClearsFarm({...was,...pl},profile,JSON.parse(farm.farm_plots))) return {error:'bad-garden-site'};
   const { delta, ledger } = decorGoldMove(was, pl, row.paid);   // AUDIT REALM L1-F3: half back of what records paid
   const hall = delta > 0 ? await S.guildOf(db, mapId, buildingKey) : null;
   if (hall) {

@@ -92,8 +92,8 @@
   {
     "name": "YARD-LINE-the-line-unasked",
     "file": "src/scenes/homeYards.js",
-    "old": "export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines = others) {",
-    "new": "export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines = []) {",
+    "old": "export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines = others, decorBound = true) {",
+    "new": "export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines = [], decorBound = true) {",
     "tests": [
       "test/scenes/fb1012b_yardline.test.js"
     ]

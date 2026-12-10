@@ -1,12 +1,21 @@
 // @ts-check
-import { DECOR_YARD_POS_MAX, DECOR_SCALE_MIN, DECOR_SCALE_MAX } from './decorLaw.js';
+import { DECOR_SCALE_MIN, DECOR_SCALE_MAX } from './decorLaw.js';
 import survey from './farmProperties.json' with { type: 'json' };
 import { material as materialOf } from './nodeLaw.js';
 import { PLANT_GROUP_TEMPLATES } from './professionLaw.js';
 
 export const FARM_DAILY_LIMIT = 500;
 export const farmYield = (specs) => (specs?.[50] === 'gardener' ? 2 : 1);
-export const GARDEN_SLOTS = ['bed1', 'bed2', 'bed3', 'bed4'];
+export const isGardenSlot = (id) => typeof id === 'string' && /^bed[1-9][0-9]*$/.test(id);
+export const gardenSlots = (plots) => Object.keys(plots ?? {}).filter((id) => isGardenSlot(id) && plots[id]?.offset);
+export function nextGardenSlot(plots) {
+  let n = 1;
+  while (Object.hasOwn(plots, 'bed' + n)) n++;
+  return 'bed' + n;
+}
+export const GARDEN_CLEARANCE = 0.5;
+export const GARDEN_SPOT_PRICE = 200;
+export const gardenBuildCost = (size, previousSize = 0) => Math.max(0, size - previousSize) * GARDEN_SPOT_PRICE;
 const plantable = new Set([
   ...Object.entries(PLANT_GROUP_TEMPLATES).flatMap(([group, ids]) => ids.map((id) => `${group}:${id}`)),
   'reagent:nectar',
@@ -84,8 +93,8 @@ const CROP_MATERIAL = [
   'p1:15',
 ];
 // Each kind of authored crop in the house block is one bed. A satellite field is one bed.
-export function farmBeds(profile) {
-  const beds = GARDEN_SLOTS.map((id) => ({ id, material: null }));
+export function farmBeds(profile, plots = null) {
+  const beds = gardenSlots(plots).map((id) => ({ id, material: null }));
   if (profile) {
     for (const r of profile.crops) beds.push({ id: `crop${r}`, material: CROP_MATERIAL[r] });
     for (const cell of profile.fields) beds.push({ id: `field${cell}`, material: 'p1:13' });
@@ -233,26 +242,14 @@ export function gardenRoom(offset, beds, size = 4, pose = {}) {
         posedSpots(b.size, b).every(
           ([bx, bz]) =>
             Math.hypot(offset[0] + dx - b.offset[0] - bx, offset[1] + dz - b.offset[1] - bz) >=
-            ((pose.scale ?? 1) + (b.scale ?? 1)) * SOIL_RADIUS,
+            ((pose.scale ?? 1) + (b.scale ?? 1)) * SOIL_RADIUS + GARDEN_CLEARANCE,
         ),
     ),
   );
 }
-export function gardenOffsetOk(offset, profile, beds, size = 4, pose = {}) {
-  return (
-    farmPoseOk(pose) &&
-    gardenRoom(offset, beds, size, pose) &&
-    gardenFoot(size, pose).every(([dx, dz]) => {
-      const x = offset[0] + dx,
-        z = offset[1] + dz;
-      return Math.max(Math.abs(x), Math.abs(z)) <= DECOR_YARD_POS_MAX || inField(farmRects(profile), x, z);
-    })
-  );
-}
-
 /** Number of independently pickable models in the surveyed bed. */
 export function farmPlantCount(profile, slot, plots = null) {
-  if (GARDEN_SLOTS.includes(slot)) return gardenSpots(plots?.[slot]?.size).length;
+  if (isGardenSlot(slot)) return plots?.[slot]?.offset ? gardenSpots(plots[slot].size).length : 0;
   if (!profile) return 0;
   const beds = [
     ...profile.crops.map((r) => `crop${r}`),

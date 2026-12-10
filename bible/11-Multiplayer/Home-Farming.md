@@ -2,7 +2,11 @@
 
 ## Tending a garden
 
-In your yard, open **Decorate**, select one to four soil spots and choose **Place garden**. Use the furniture placement controls to aim, nudge, rotate, snap or scale the dirt mounds, then confirm the preview. Select a placed garden, choose its size and use **Move** to preview its new layout. Shrinking a garden keeps the plants and timers on its extra spots until you expand it again. **Remove garden** asks for confirmation and clears the plants and timers in that garden. Older gardens default to four spots. Each home has room for four gardens. Built-in plants keep their mature appearance when a home is purchased. Their first harvest becomes available after their initial growth interval.
+In **Decorate**, choose one to four soil spots and select **Place garden**. Each spot costs 200 gold. Aim, nudge, rotate or snap the preview, then confirm to build. **Move** lets you reposition or rotate a garden for free. Adding spots costs 200 gold each. All mounds have a fixed scale.
+
+You can build as many gardens as fit on clear soil within the building’s original yard. Leave half a metre between mounds in separate gardens and keep doors, paving and other objects clear. Acquired fields and pastures do not provide extra building space for gardens. Player-built gardens add nothing to the yard boundary or the house price.
+
+Shrinking a garden preserves its extra plants and timers until you expand it again. **Remove garden** asks for confirmation and clears that garden’s plants and timers. Shrinking and removal return no gold. Older gardens default to four spots. Built-in plants keep their mature appearance when a home is purchased. Their first harvest becomes available after their initial growth interval.
 
 Interact with a soil spot or choose **Replace plant** on an existing crop to open its planting container. Choose one of the plantable items in your backpack or carried Materials Bag, or drag it onto the spot. Confirm to consume one unit and close the container. Cancel leaves the item in your possession. Apples, oranges, mushrooms, nectar and both groups of plant ingredients can be planted. Nectar grows as yellow flowers in six real days. A planted item cannot be taken back. Replacing it discards the previous crop and starts a full growth cycle for that spot. The confirmation shows how long the new crop will take.
 

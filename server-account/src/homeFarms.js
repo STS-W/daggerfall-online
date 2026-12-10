@@ -6,7 +6,9 @@ import {
   farmProperty,
   farmPose,
   farmPoseOk,
-  GARDEN_SLOTS,
+  isGardenSlot,
+  nextGardenSlot,
+  gardenBuildCost,
   farmBeds,
   farmSpot,
   publicPlants,
@@ -17,6 +19,8 @@ import {
   farmHasSpot,
 } from '../../src/net/farmLaw.js';
 import { farmSiteClear, withoutFarmPiece, sameFarmPose } from '../../src/net/farmSite.js';
+import { payFromSave } from '../../src/net/realm/realmGoldLaw.js';
+import { gardenParcel, gardenParcelClear } from '../../src/net/gardenParcels.js';
 import { tendLivestock } from './homeLivestock.js';
 import { LOOSE_ORIGIN } from '../../src/net/bagLaw.js';
 import { STORES_MAX, tierOpen, herbXpTier, harvestXp, PROF_XP_MAX } from '../../src/net/professionLaw.js';
@@ -49,7 +53,8 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     return { error: 'bad-home' };
   const sickle = action === 'pick' && body.method === 'sickle';
   const writesRecord = sickle || ['plant', 'skin', 'buy-animal'].includes(action);
-  const side = writesRecord ? await realmActFirst(db, player.id, character, body.realm) : null;
+  const gardenPayment = action === 'place-garden' || (action === 'move-farm' && body.realm);
+  const side = writesRecord || gardenPayment ? await realmActFirst(db, player.id, character, body.realm) : null;
   if (side?.error) return side;
   if (writesRecord && !side?.at) return { error: 'realm-needed' };
   const ids = [mapId, buildingKey, player.id, character];
@@ -62,8 +67,8 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   const home = await read.first();
   if (!home) return { error: 'no-home' };
   const profile = farmProperty(mapId, buildingKey, home.layout);
-  const beds = farmBeds(profile);
   const plots = JSON.parse(home.farm_plots);
+  const beds = farmBeds(profile, plots);
   const bed = beds.find((b) => b.id === slot);
   const stateOf = (b) => ({
     material: b.material,
@@ -88,7 +93,7 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   if (action === 'skin' || action === 'buy-animal')
     return tendLivestock(ctx, player, body, env, { home, profile, plots, side, ids, owner, yardVersion });
   if (action === 'remove-garden') {
-    if (!GARDEN_SLOTS.includes(slot) || !plots[slot]?.offset || !sameFarmPose(plots[slot], body.from))
+    if (!isGardenSlot(slot) || !plots[slot]?.offset || !sameFarmPose(plots[slot], body.from))
       return { error: 'farm-changed' };
     delete plots[slot];
     try {
@@ -108,27 +113,33 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
   }
   if (action === 'move-farm' || action === 'place-garden') {
     const moving = action === 'move-farm';
-    const id = moving ? slot : GARDEN_SLOTS.find((k) => !plots[k]?.offset);
-    if (!id) return { error: 'garden-full' };
+    const id = moving ? slot : nextGardenSlot(plots);
     const stock = id === 'stock' && Number.isSafeInteger(body.plant) && body.plant >= 0;
-    if (!stock && !GARDEN_SLOTS.includes(id)) return { error: 'bad-bed' };
+    if (!stock && !isGardenSlot(id)) return { error: 'bad-bed' };
     const old = stock ? plots.stock?.[body.plant] : plots[id];
     if (moving && (!old?.offset || !sameFarmPose(old, body.from))) return { error: 'farm-changed' };
     const size = body.size === undefined ? (old?.size ?? 4) : body.size;
-    if (!farmPoseOk(body)) return { error: 'bad-garden-site' };
+    if (!farmPoseOk(body) || (!stock && (body.scale ?? 1) !== 1)) return { error: 'bad-garden-site' };
     const piece = { ...old, ...(stock ? {} : { size }), yaw: body.yaw ?? 0, scale: body.scale ?? 1 };
     const rest = moving ? withoutFarmPiece(plots, id, body.plant) : plots;
     const furniture = await db
-      .prepare('SELECT place FROM home_decor WHERE map_id=? AND building_key=? AND yard=1')
+      .prepare(
+        'SELECT place,model,flat_archive,flat_record FROM home_decor WHERE map_id=? AND building_key=? AND yard=1',
+      )
       .bind(mapId, buildingKey)
       .all();
     if (
+      (!stock && !gardenParcelClear(await gardenParcel(mapId, buildingKey, home.layout), body.offset, piece)) ||
       !farmSiteClear(
         body.offset,
         piece,
         profile,
         rest,
-        furniture.results.map((p) => JSON.parse(p.place)),
+        furniture.results.map((p) => ({
+          ...JSON.parse(p.place),
+          model: p.model,
+          flat: [p.flat_archive, p.flat_record],
+        })),
       )
     )
       return { error: stock ? 'bad-stock-site' : 'bad-garden-site' };
@@ -142,16 +153,37 @@ export async function tendHomeFarm(ctx, player, body, env, retryClaim = true) {
     }
     if (stock) plots.stock[body.plant] = next;
     else plots[id] = next;
-    const result = await db
+    const update = db
       .prepare(`UPDATE homes SET farm_plots=?5 WHERE ${owner} AND bought_at=?6 AND farm_plots=?7 AND ${yardVersion}=?8`)
-      .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots, home.yard_ver)
-      .run();
+      .bind(...ids, JSON.stringify(plots), home.bought_at, home.farm_plots, home.yard_ver);
+    const cost = stock ? 0 : gardenBuildCost(size, moving ? (old.size ?? 4) : 0);
+    if (cost) {
+      if (!side?.at) return { error: 'realm-needed' };
+      const prep = await prepareRealmRecord(
+        ctx,
+        player.id,
+        side.at,
+        (save) => (payFromSave(save, cost, home.region) ? null : 'realm-gold'),
+        { outbound: true },
+      );
+      if ('error' in prep) return prep;
+      try {
+        await db.batch([...prep.steps, update, mustChange(db)]);
+      } catch {
+        await dropIfUnnamed(db, ctx.bucket, player.id, character, prep.key);
+        return (await recordMovedOf(db, player.id, side.at)) ?? { error: 'farm-changed' };
+      }
+      await dropObjects(ctx.bucket, [prep.prev]);
+      return { ok: true, plants: publicPlants(plots), realm: { seq: prep.seq } };
+    }
+    const result = await update.run();
     return result.meta.changes ? { ok: true, plants: publicPlants(plots) } : { error: 'farm-changed' };
   }
+  if (['plant', 'pick'].includes(action) && isGardenSlot(slot) && !plots[slot]?.offset)
+    return { error: 'bad-garden-site' };
   if (!bed || !['plant', 'pick'].includes(action)) return { error: 'bad-bed' };
   const plant = body.plant;
   if (!farmHasSpot(profile, slot, plant, plots)) return { error: 'bad-crop' };
-  if (GARDEN_SLOTS.includes(slot) && !plots[slot]?.offset) return { error: 'bad-garden-site' };
   const old = farmSpot(stateOf(bed), plant);
   if (revision !== old.revision) return { error: 'farm-changed' };
   const stamp = crypto.randomUUID();

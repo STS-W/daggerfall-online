@@ -29,8 +29,8 @@
   {
     "name": "YARDBORDER-host-lineless",
     "file": "src/scenes/homeYards.js",
-    "old": "quads: yardLotQuads(cur.lot, o, YARD_MARK_HIGH, cur.roads, cur.lines) };",
-    "new": "quads: yardLotQuads(cur.lot, o, YARD_MARK_HIGH, cur.roads) };",
+    "old": "quads: yardLotQuads(gardenLot ?? cur.lot, o, YARD_MARK_HIGH, cur.roads, cur.lines) };",
+    "new": "quads: yardLotQuads(gardenLot ?? cur.lot, o, YARD_MARK_HIGH, cur.roads) };",
     "tests": [
       "test/scenes/yardborder.test.js"
     ]
@@ -47,7 +47,7 @@
   {
     "name": "YARDJOINED-past-the-bound",
     "file": "src/scenes/homeYards.js",
-    "old": "  if ((Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) && !inField(lot.fields,x,z)) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)\n",
+    "old": "  if (decorBound && (Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) && !inField(lot.fields,x,z)) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)\n",
     "new": "",
     "tests": [
       "test/scenes/yardborder.test.js"

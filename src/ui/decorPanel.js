@@ -42,6 +42,7 @@
 // ═══════════════════════════════════════════════════════════════════
 
 import { PIXELIFY_FIVE_FACE, PIXEL_FONT_CSS } from './pixelifyFive.js';
+import { gardenBuildCost } from '../net/farmLaw.js';
 import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
 import { isTextEntryTarget } from './input.js';
 import { registerOverlay } from './enhanced/enhancedOverlays.js';   // PX28b: Tab puts it away, as it puts away every enhanced window
@@ -820,16 +821,18 @@ export function createDecorPanel({
   function sizeControl(label) {
     const select = el('select', 'dfdecor-select');
     select.setAttribute('aria-label', label);
+    priceGardenSizes(select,0);
+    return select;
+  }
+  function priceGardenSizes(select,current) {
+    select.replaceChildren();
     for (let n = 1; n <= 4; n++) {
-      const option = el(
-        'option',
-        null,
-        t('farm.spotCount', '{n, plural, one {# soil spot} other {# soil spots}}', { n }),
-      );
+      const spots = t('farm.spotCount','{n, plural, one {# soil spot} other {# soil spots}}',{n});
+      const price = gardenBuildCost(n,current);
+      const option = el('option',null,price ? t('farm.pricedSpots','{spots} ({price} gold)',{spots,price}) : spots);
       option.value = String(n);
       select.append(option);
     }
-    return select;
   }
   const gardenSize = sizeControl(t('farm.sizeLabel', 'Garden size'));
   const gardenButton = chip(
@@ -877,6 +880,7 @@ export function createDecorPanel({
       chosenFarm = choice.value;
       const spec = view.farmMoves[Number(chosenFarm)];
       size.hidden = remove.hidden = !!spec.species;
+      if (!spec.species) priceGardenSizes(size,spec.size ?? 4);
       size.value = String(spec.size ?? 4);
       confirming = false;
       remove.textContent = removeName;

@@ -113,7 +113,7 @@ const DEG = 180 / Math.PI;
  *  stand in those archives alone - test/world/people.test.js), or a person's flat however it was reached). AUDIT DECOR-FIGURE
  *  C3: by the archive alone, as the room draws one and the service writes one - the catalogue's kind, which neither of
  *  them reads, was a second law. The placer's and the bar's buttons' (scenes/decor/decorTool.js) one question. */
-export const decorEntrySized = (entry) => !decorIsFigure(entry);
+export const decorEntrySized = (entry) => !decorIsFigure(entry) && (!entry?.farm || !!entry.farm.species);
 /** YARD-WALLS: whether a catalogue entry hangs flat on a yard's wall it is set on - a picture, never one's own item, a
  *  person (who stands) or a tree or a plant (which grow there, in the yard's season). */
 export const decorHangs = (entry) =>

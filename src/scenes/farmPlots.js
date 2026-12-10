@@ -3,7 +3,7 @@ import { herbPicture } from '../world/herbPicture.js';
 import { keyTemplate } from '../net/professionLaw.js';
 import { homeDecorShownHere } from '../systems/online/homeMute.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
-import { farmTown, farmHasSpot, canPlant, GARDEN_SLOTS, posedSpots } from '../net/farmLaw.js';
+import { farmTown, farmHasSpot, canPlant, gardenSlots, posedSpots } from '../net/farmLaw.js';
 import { homeKeyCell } from '../net/homeListingLaw.js';
 import { makeBuildingKey } from '../systems/talk/talkTopics.js';
 
@@ -163,7 +163,7 @@ export function drawGardenBeds(frames, homes, map, lotOfFrame, addFlat, index = 
       Object.assign(farm, { scale: animal.scale ?? 1, mirror: Math.abs(animal.yaw ?? 0) > 90 });
       addFlat(info.picture[0], info.picture[1], x, y, z, { farm });
     }
-    for (const id of GARDEN_SLOTS) {
+    for (const id of gardenSlots(home.plants)) {
       const garden = home.plants[id];
       if (!garden?.offset) continue;
       if (!Array.isArray(garden.offset)) continue;

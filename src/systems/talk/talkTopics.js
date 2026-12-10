@@ -45,13 +45,8 @@ export const KNOWLEDGE_MODIFIERS = Object.freeze([
   -1, 1, 6, 4, 2,
 ]);
 
-// BuildingDirectory.MakeBuildingKey, verbatim (key 0 maps to the
-// 1<<24 sentinel so block 0,0 record 0 stays distinct from "none").
-export const BUILDING_KEY_0 = 1 << 24;
-export function makeBuildingKey(layoutX, layoutY, recordIndex) {
-  const key = (layoutX << 16) + (layoutY << 8) + recordIndex;
-  return key === 0 ? BUILDING_KEY_0 : key;
-}
+import { makeBuildingKey } from '../../world/buildingKey.js';
+export { makeBuildingKey, BUILDING_KEY_0 } from '../../world/buildingKey.js';
 
 /** GetNPCKnowledgeAboutItem's roll, verbatim: seeded by NPC hash +
  *  buildingKey so the SAME NPC always gives the same answer about

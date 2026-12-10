@@ -1,4 +1,4 @@
-import { posedSpots, SOIL_RADIUS } from './farmLaw.js';
+import { posedSpots, SOIL_RADIUS, GARDEN_CLEARANCE } from './farmLaw.js';
 import { farmTool, wearFarmTool } from './farmItems.js';
 import { SKINNING_KNIFE } from './professionLaw.js';
 
@@ -76,7 +76,7 @@ export function livestockRoom(offset, radius, profile, plots, furniture = []) {
       (p) =>
         p?.offset &&
         posedSpots(p.size, p).some(([dx, dz]) =>
-          overlaps([p.offset[0] + dx, p.offset[1] + dz], SOIL_RADIUS * (p.scale ?? 1)),
+          overlaps([p.offset[0] + dx, p.offset[1] + dz], SOIL_RADIUS * (p.scale ?? 1) + GARDEN_CLEARANCE),
         ),
     )
   )

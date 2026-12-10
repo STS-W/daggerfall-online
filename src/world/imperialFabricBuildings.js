@@ -63,7 +63,7 @@ import { registerCustomModelFamily } from './customModels.js';
 import { imperialBlockOf, imperialBlockIndex } from './imperialBlocks.js';
 import { blockFromJson } from '../formats/worldData/worldDataReplacement.js';
 import { ROTATION_DIVISOR, RMB_DIMENSION } from '../formats/blocksFile.js';
-import { makeBuildingKey } from '../systems/talk/talkTopics.js';
+import { makeBuildingKey } from './buildingKey.js';
 
 const HALF = IMPERIAL_CELLS / 2,
   B = BLOCK_M;

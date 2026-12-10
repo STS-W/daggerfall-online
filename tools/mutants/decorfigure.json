@@ -62,8 +62,8 @@
   {
     "name": "DECOR-FIGURE-kind-for-archive",
     "file": "src/systems/decor/decorPlacer.js",
-    "old": "export const decorEntrySized = (entry) => !decorIsFigure(entry);",
-    "new": "export const decorEntrySized = (entry) => entry?.kind !== 'people';",
+    "old": "export const decorEntrySized = (entry) => !decorIsFigure(entry) && (!entry?.farm || !!entry.farm.species);",
+    "new": "export const decorEntrySized = (entry) => entry?.kind !== 'people' && (!entry?.farm || !!entry.farm.species);",
     "tests": [
       "test/systems/decor/decorfigure.test.js"
     ],
@@ -192,7 +192,7 @@
   {
     "name": "HOME-VOTE-II-placer-figure-by-kind-too",
     "file": "src/systems/decor/decorPlacer.js",
-    "old": "export const decorEntrySized = (entry) => !decorIsFigure(entry);",
+    "old": "export const decorEntrySized = (entry) => !decorIsFigure(entry) && (!entry?.farm || !!entry.farm.species);",
     "new": "export const decorEntrySized = (entry) => !decorIsFigure(entry) && entry?.kind !== 'people';",
     "tests": [
       "test/systems/decor/decorfigure.test.js"

@@ -603,7 +603,6 @@ const REFUSAL_WORDS = {
   'farm-knife': () => 'Carry a usable Skinning Knife to harvest livestock.',
   'bad-stock-site': () => 'Choose open ground in your own yard, clear of livestock, garden beds and furniture.',
   'stock-full': () => 'This yard has reached its livestock limit.',
-  'garden-full': () => 'This yard already has four gardens.',
   'bad-garden-site': () => 'Choose clear ground inside your own yard, away from other beds.',
   'farm-item-gone': () => 'That plantable item is no longer in your pack.',
   'farm-crop-limit': () => t('farm.cropLimit', 'Daily crop limit reached. Resets at midnight UTC.'),

@@ -103,8 +103,8 @@
   {
     "name": "ROAD-LOT-the-marked-edge-crosses-the-road",
     "file": "src/scenes/homeYards.js",
-    "old": "yardLotQuads(cur.lot, o, YARD_MARK_HIGH, cur.roads, cur.lines)",
-    "new": "yardLotQuads(cur.lot, o, YARD_MARK_HIGH, [], cur.lines)",
+    "old": "yardLotQuads(gardenLot ?? cur.lot, o, YARD_MARK_HIGH, cur.roads, cur.lines)",
+    "new": "yardLotQuads(gardenLot ?? cur.lot, o, YARD_MARK_HIGH, [], cur.lines)",
     "tests": [
       "test/scenes/fb1001_yard.test.js"
     ],

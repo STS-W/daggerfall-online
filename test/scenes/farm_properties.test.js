@@ -32,12 +32,9 @@ test('classic farmhouse, provincial template and ordinary house resolve to the c
   assert.equal(homeGroundPrice(map, key, 97_900, 1, 1), farm.base); // The same house bought at its earlier price.
   assert.equal(farmProperty(map, 1), null);
   assert.equal(homeListedPrice(map, 1, 34500), 34500);
-  assert.equal(farmBeds(null).length, 4);
-  assert.ok(
-    farmBeds(farm)
-      .slice(4)
-      .every((b) => canPlant(b.material)),
-  );
+  assert.deepEqual(farmBeds(null), []);
+  assert.deepEqual(farmBeds(null, { bed7: { offset: [1, 2] } }), [{ id: 'bed7', material: null }]);
+  assert.ok(farmBeds(farm).every((b) => canPlant(b.material)));
   const frame = { at: [0, 0, 0], box: [-3, 0, -3, 3, 6, 3] };
   const normal = lotOfFrame(frame),
     fields = [[55, -5, 70, 5]],
@@ -388,4 +385,52 @@ test('an animal across a block boundary keeps its owning deed, sprite position a
   assert.equal(animalAt(profile, {}, n.slot, 0), null);
   assert.equal(blockLivestock(9, { x: 0, y: 0 }, town, targets), null);
   assert.equal(blockLivestock(9, { x: 1, y: 0, blockName: 'SHOP.RMB' }, town, targets), null);
+});
+
+test('each fixed-size garden mound must clear the deed boundary, door approach, pavement and other gardens', async () => {
+  const { gardenFitsLot, nearGardenDoor, gardenOnGrid, gardenSoilTile } = await import('../../src/net/gardenGround.js');
+  const { gardenParcel, gardenParcelClear } = await import('../../src/net/gardenParcels.js');
+  const { gardenRoom } = await import('../../src/net/farmLaw.js');
+  const { farmSiteClear, furnitureClearsFarm } = await import('../../src/net/farmSite.js');
+  assert.equal(nearGardenDoor(0, 3, [0, 0, 0, 1, 0.7]), true);
+  assert.equal(nearGardenDoor(0, -2, [0, 0, 0, 1, 0.7]), false);
+  assert.equal(nearGardenDoor(3, 0, [0, 0, 1, 0, 0.7]), true);
+  assert.equal(nearGardenDoor(3, 2, [0, 0, 1, 0, 0.7]), false);
+  assert.equal(gardenFitsLot([[0, 3]], [-4, -1, 4, 1], Math.PI / 2), true);
+  assert.equal(
+    gardenFitsLot(
+      [
+        [0, 3],
+        [0, 3.8],
+      ],
+      [-4, -1, 4, 1],
+      Math.PI / 2,
+    ),
+    false,
+  );
+  assert.equal(
+    gardenOnGrid(6.2, 3, 6.4, (i) => i === 1),
+    false,
+  );
+  assert.equal(
+    gardenOnGrid(5.9, 3, 6.4, (i) => i === 1),
+    true,
+  );
+  for (const rec of [0, 3, 46, 47, 55]) assert.equal(gardenSoilTile(rec), false);
+  const saved = { bed7: { size: 1, offset: [0, 0] } };
+  assert.equal(gardenRoom([1.35, 0], Object.values(saved), 1), false);
+  assert.equal(gardenRoom([1.37, 0], Object.values(saved), 1), true);
+  const bench = { model: 41000, rot: [90, 0, 0], pos: [0, 0, 0], scale: 2 };
+  assert.equal(farmSiteClear([0, 3], { size: 1 }, null, {}, [bench]), false);
+  assert.equal(furnitureClearsFarm(bench, null, { bed5: { size: 1, offset: [0, 3] } }), false);
+  assert.equal(farmSiteClear([0, 4], { size: 1 }, null, {}, [bench]), true);
+  const classic = await gardenParcel(20320547, 6);
+  assert.ok(gardenParcelClear(classic, [-14, -8], { size: 4 }));
+  assert.equal(gardenParcelClear(classic, [-15, -13.5], { size: 1 }), false);
+  assert.equal(gardenParcelClear(classic, [-15, -7], { size: 1 }), false);
+  const provincial = await gardenParcel(survey.provinces[20320547][0], 6);
+  assert.ok(gardenParcelClear(provincial, [-14, -8], { size: 4 }));
+  const village = await gardenParcel(39204823, 65792, 'beautiful-villages@1.4.2');
+  assert.ok(gardenParcelClear(village, [-15, -6], { size: 4 }));
+  assert.equal(gardenParcelClear(village, [-146, -135], { size: 1 }), false);
 });

@@ -1,6 +1,6 @@
 import { gardenMound } from './gardenMound.js';
 import { refreshFarmSprites } from './farmVisibility.js';
-import { GARDEN_SLOTS } from '../net/farmLaw.js';
+import { isGardenSlot } from '../net/farmLaw.js';
 import { StaticBatchBuilder, keyResolver } from '../render/staticBatch.js';
 import { localAabb } from '../render/frustum.js';
 import { identity, trs } from '../world/mat4.js';
@@ -26,7 +26,7 @@ export function releaseFarmSoil(pixel, renderer) {
 export function refreshFarmPixel(pixel, homes, now, version, renderer) {
   const dirty = new Set();
   refreshFarmSprites(pixel.batches, homes, now, version, renderer, (node, hidden) => {
-    if ((!hidden && !pixel.farmSoil?.size) || node.species || GARDEN_SLOTS.includes(node.slot)) return;
+    if ((!hidden && !pixel.farmSoil?.size) || node.species || isGardenSlot(node.slot)) return;
     const key = Math.floor(node.x / 32) + ',' + Math.floor(node.z / 32);
     const chunks = (pixel.farmSoil ??= new Map());
     const chunk = chunks.get(key) ?? { key, plants: new Set(), model: null };

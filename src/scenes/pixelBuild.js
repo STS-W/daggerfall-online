@@ -521,6 +521,7 @@ export function createPixelBuild(host) {
     const holdBlocks = [];   // WOD4: the origin matrix of each block DungeonExterior would find by name
     let arenaOrigin = null;   // ARENA2: the colosseum's block's origin (pixel-local) - the city floor's frame
     let population = null;   // T2 towns: this pixel's wandering pool
+    let gardenFabric = null;
     let locOrigin = null;    // the location origin, pixel-local
     let lefaySpot = null;    // LEFAY1: a monument - its id and spot in the location frame (world/lefayMonument.js monumentSpotOf), null anywhere but Gothway Garden and the Imperial City's centre
     let yardSites = null;    // MERCHANT-YARDS: a city's or a town's Stable and Wagon Yard - their sites in the location frame, null in any other place
@@ -546,6 +547,7 @@ export function createPixelBuild(host) {
       const loc = await stepsBreathing(layoutLocationSteps(dfLocation, maps, blocks, { enhanced: isEnhanced(), windmills: windmillsOn() }), () => breather.breathe());   // WM3: the pack's own switch; IC-STUTTER: a block a step
       locBlocks = loc.blocks;
       const fabric = await townFabricFor(dfLocation, loc.blocks, { px, py, breathe: () => breather.breathe(), ground: townGround, paths });   // URBANIZER U3 (world/urban/townFabricStand.js): planned before its yards and its walkers are placed - TOWN-BOARDS: on the town's ground, the outline TS2 flattens, its painted roads its roads (TS10)
+      gardenFabric = fabric?.plan ?? null;
       // GOTHWAY-MONUMENT, STEWART-MONUMENT: a monument's spot, a function of the layout alone - found before the yards, which keep off it
       lefaySpot = farView ? null : monumentSpotOf(dfLocation, loc);
       if (isLefayTown(dfLocation) && !lefaySpot) console.warn('[lefay] no open ground for the monument in Gothway Garden');   // AUDIT FIVE-ASKS B8: never silent
@@ -1556,7 +1558,7 @@ export function createPixelBuild(host) {
       _stride: stride,   // EV4: the terrain surface's current ring class
       _bed: bed,   // WATER-NEXT 2: the bed, for the cap's re-index (dwWaterSurface) and its re-carve (dwRecarve)
       groundNormals: labGrass && stride === 1 ? normals : null,   // GRASS-LIT2: the near grid's vertex normals - the grass reads its slope off them; AUDIT B1: only where there is grass (200 KB a pixel)
-      population, locOrigin, personBatches,   // T2 towns
+      population, locOrigin, gardenFabric, personBatches,   // T2 towns
       monument: lefaySpot,   // LEFAY1: a monument's id and spot, location frame (locOrigin + its x, z) - null where none stands
       merchantYards: yardSites,   // MERCHANT-YARDS: the Stable's and the Wagon Yard's sites, location frame - null off a city or a town
       portSites,   // SHIPYARDS: the shipyard's and the lighthouse's sites, location frame - null off a port town

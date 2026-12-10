@@ -90,7 +90,7 @@ import { rentRoomsView, rentAnchorOfRoom } from '../../systems/homeRent.js';   /
 import { goldSum, EMPIRE_ACCOUNT_WORDS } from '../../systems/homeWords.js';   // AUDIT HOME-PRICE E4: the rent's sums and account, as the door says them
 import { gardenMound, SOIL_TEXTURE } from '../gardenMound.js';
 import { posedSpots } from '../../net/farmLaw.js';
-import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../../net/farmAnimals.js';
+import { FARM_ANIMALS } from '../../net/farmAnimals.js';
 import { createDecorPlacer as newPlacer, decorEntrySized, decorYardEntry, decorHungFoot, decorNudgeStep, DECOR_TURN_STEP, DECOR_TURN_FINE, DECOR_RAISE_STEP, DECOR_RAISE_FINE, DECOR_NUDGE_STEP, DECOR_NUDGE_FINE, DECOR_GRID, wrapTurn } from '../../systems/decor/decorPlacer.js';   // DECOR-FIGURE: whether a piece takes a size step; NUDGE: the level push
 import { createDecorButton, createDecorPanel, createDecorBar, createDecorHotbar, decorWhyNot } from '../../ui/decorPanel.js';
 import { DecisionBoxWindow } from '../../ui/decisionBox.js';
@@ -912,7 +912,7 @@ export function createDecorTool(deps) {
       count: pool.size(),
       cap: capHere(r),
       doorways: freeDoorways()?.length ?? null,   // HOME-DOORS: how many doorways a door may hang in, once found
-      garden: farm ? size => beginFarm(farm,{size}) : null,
+      garden: farm?.canBuy ? size => beginFarm(farm,{size}) : null,
       livestock: farm?.canBuy ? species => beginFarm(farm,{species}) : null,
       farmMoves: farm?.moves ?? [], moveFarm: spec => beginFarm(farm,spec), removeGarden: spec => farm.remove(spec),
       paint: deps.look?.() ?? null,   // HOME-LOOK: the house outside, to paint - or null
@@ -2463,7 +2463,7 @@ export function createDecorTool(deps) {
     const price = p.door && p.piece ? p.piece.paid : p.placer ? p.placer.price() : null;   // HOME-DOORS: a door's price is its fit's
     const edit = p.editing && p.placer ? decorEditPrice(p.radius, p.editing, p.door && p.piece ? p.piece.scale : p.placer.state().scale) : null;
     bar?.show({
-      name: p.editing ? `Moving ${p.entry.name}` : p.entry.name, price, priceText: p.entry.farm?.species && !p.entry.farm.slot ? LIVESTOCK_PRICE + ' gold' : edit ? decorEditText(edit) : p.entry.guild != null ? guildStockText(p.entry, guildPieceLeft(p.entry, roomPieces())) : p.free ? 'free' : null,   // GUILD-SHOP: what is left of the guild's stock
+      name: p.editing ? `Moving ${p.entry.name}` : p.entry.name, price, priceText: p.entry.farm ? t('farm.buildPrice','{price} gold',{price:p.entry.editor.price(p.entry.farm)}) : edit ? decorEditText(edit) : p.entry.guild != null ? guildStockText(p.entry, guildPieceLeft(p.entry, roomPieces())) : p.free ? 'free' : null,   // GUILD-SHOP: what is left of the guild's stock
       count: pool.size(), cap: capHere(deps.room?.()),
       snap: !!p.placer?.state().snap, why: placingWhy(p, price),
       grounded: !!p.entry.farm,
@@ -2504,7 +2504,8 @@ export function createDecorTool(deps) {
   }
   /** HOME-YARD: THE LOT'S EDGE, as upright bands on the decal pass - written only when the lot moved. */
   function markLot(p) {
-    const quads = deps.lot?.() ?? [];
+    const gardenLot = p.entry?.farm && !p.entry.farm.species ? p.entry.editor.gardenLot : null;
+    const quads = deps.lot?.(gardenLot) ?? [];
     const sig = quads.map((q) => q.pos.map((v) => v.toFixed(2)).join(',')).join('|');
     if (sig === p.lotSig || !renderer?.createDecalBatch) return;
     p.lotSig = sig;

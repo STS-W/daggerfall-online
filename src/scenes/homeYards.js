@@ -64,9 +64,13 @@ import { pickActivatableHit } from '../player/activate.js';
 import { plaqueActionFor } from '../systems/quickLoot.js';
 import { YARD_RANGE_TIERS, YARD_RANGE_DEFAULT, yardRangeOf, YARD_DRAW_M } from '../net/yardRange.js';   // YARD-RANGE: how far a stranger's yard is drawn
 import { createDecorTool, DECOR_LOT_MARKS } from './decor/decorTool.js';
-import { GARDEN_SLOTS, farmProperty, farmPose, posedSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
+import { isGardenSlot, gardenSlots, gardenBuildCost, GARDEN_CLEARANCE, farmProperty, farmPose, posedSpots, SOIL_RADIUS, inField } from '../net/farmLaw.js';
 import { FARM_ANIMALS, LIVESTOCK_PRICE } from '../net/farmAnimals.js';
 import { walletReserve } from '../net/realm/realmGoldLaw.js';
+import { farmCenter } from './farmVisibility.js';
+import { gardenOnGrid, gardenSoilTile, gardenSpotsAt } from '../net/gardenGround.js';
+import { FABRIC_KIND } from '../world/urban/townFabric.js';
+import { NAV_CELL } from '../world/city/cityNavigation.js';
 import { furnitureClearsFarm, farmFootprint, farmSiteClear, sameFarmPose, withoutFarmPiece } from '../net/farmSite.js';
 import { homeClaimLayout } from '../systems/online/onlineHomes.js';
 import { nearbyCrops } from './farmPlots.js';
@@ -661,13 +665,13 @@ function yardRoadsUnder(lot, pos, ground, bottom, rs) {
  * their own (yardLineHolder) - never to a shop's, a temple's or a tavern's, which hold no yard to split with; `others`
  * (every building's ground) is still never stood on. Unpassed, `lines` is `others`, as HOME-LINE had it.
  */
-export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines = others) {
+export function yardWhyNot(pos, lot, others = [], foot = [], roads = [], lines = others, decorBound = true) {
   if (!lot || !Array.isArray(pos)) return YARD_OFF_LOT;
   const [x, , z] = pos;
   const corners = (foot ?? []).map(([dx, dz]) => [x + dx, z + dz]);
   const points = [[x, z], ...corners];
   if (!points.every(([px, pz]) => onLot(lot, px, pz))) return YARD_OFF_LOT;
-  if ((Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) && !inField(lot.fields,x,z)) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)
+  if (decorBound && (Math.abs(x) > DECOR_YARD_POS_MAX || Math.abs(z) > DECOR_YARD_POS_MAX) && !inField(lot.fields,x,z)) return YARD_OFF_LOT;   // the service's bound (net/decorLaw.js decorYardPlaceOf)
   const ground = corners.length ? corners : [[x, z]];
   const meets = (r) => inRect(x, z, r) || yardFootMeets(ground, r, YARD_EDGE_PAD);   // FB1009 HOME-FOOT: its middle, or its ground
   if ((lot.walls ?? [lot.house]).some(meets) && yardInHouse(lot, pos, ground, pos[1] + (/** @type {any} */ (foot)?.bottom ?? 0))) return YARD_IN_HOUSE;   // WALL-TOUCH, YARD-DECK; AUDIT FB1030 Y5: its foot
@@ -1230,11 +1234,11 @@ export function createHomeYards(deps) {
    *  the yard is held while the decorator is up, so it is its own key (a signature over every line of a town's pixel
    *  cost milliseconds a frame). */
   let edgeMemo = { of: null, o: '', quads: [] };
-  function lotQuadsHere() {
+  function lotQuadsHere(gardenLot = null) {
     if (!cur) return [];
     const o = originOf(cur.yard);
-    const at = o.join(',');
-    if (edgeMemo.of !== cur || edgeMemo.o !== at) edgeMemo = { of: cur, o: at, quads: yardLotQuads(cur.lot, o, YARD_MARK_HIGH, cur.roads, cur.lines) };
+    const at = (gardenLot ? 'garden:' : '') + o.join(',');
+    if (edgeMemo.of !== cur || edgeMemo.o !== at) edgeMemo = { of: cur, o: at, quads: yardLotQuads(gardenLot ?? cur.lot, o, YARD_MARK_HIGH, cur.roads, cur.lines) };
     return edgeMemo.quads;
   }
 
@@ -1341,10 +1345,22 @@ export function createHomeYards(deps) {
     const home = () => deps.homes.homeAt(yard.mapId, yard.bk);
     if (!home()?.own) return null;
     const origin = originOf(yard);
-    const profile = farmProperty(yard.mapId, yard.bk, homeClaimLayout(yard.mapId));
+    const layout = homeClaimLayout(yard.mapId);
+    const profile = farmProperty(yard.mapId, yard.bk, layout);
+    const gardenLot = lotOfFrame({ ...yard.frame, fields: null });
+    let parcelClear;
+    if (entryOf(yard)?.tilemapBytes)
+      import('../net/gardenParcels.js')
+        .then(async ({ gardenParcel, gardenParcelClear }) => {
+          const parcel = await gardenParcel(yard.mapId, yard.bk, layout);
+          parcelClear = (offset, pose) => gardenParcelClear(parcel, offset, pose);
+        })
+        .catch(() => {
+          parcelClear = () => false;
+        });
     const plants = home().plants ?? {};
     const moves = [
-      ...GARDEN_SLOTS.filter((slot) => plants[slot]?.offset).map((slot) => ({
+      ...gardenSlots(plants).map((slot) => ({
         slot,
         size: plants[slot].size ?? 4,
         from: plants[slot],
@@ -1359,77 +1375,163 @@ export function createHomeYards(deps) {
       })),
     ];
     const wallet = deps.wallet(deps.regionOf?.(yard) ?? 0);
+    const price = (spec) =>
+      spec.species
+        ? spec.slot
+          ? 0
+          : LIVESTOCK_PRICE
+        : gardenBuildCost(spec.size, spec.from ? (spec.from.size ?? 4) : 0);
     function why(spec, piece) {
       if (cur?.yard !== yard || !home()?.own) return YARD_OFF_LOT;
       const [x, , z] = piece.pos;
       const pose = { ...spec, yaw: piece.rot[0], scale: piece.scale };
-      const lotWhy = yardWhyNot([x, lot.y, z], lot, others, farmFootprint(pose), roads, lines);
+      const lotWhy = yardWhyNot(
+        [x, lot.y, z],
+        spec.species ? lot : gardenLot,
+        others,
+        farmFootprint(pose),
+        roads,
+        lines,
+        !!spec.species,
+      );
       if (lotWhy) return lotWhy;
       const saved = home().plants ?? {};
       const old = spec.slot === 'stock' ? saved.stock?.[spec.plant] : saved[spec.slot];
-      if (spec.slot && (!old || !sameFarmPose(old, spec.from))) return t('farm.stale', 'This placement has changed. Reopen Decorate.');
+      if (spec.slot && (!old || !sameFarmPose(old, spec.from)))
+        return t('farm.stale', 'This placement has changed. Reopen Decorate.');
       const remaining = spec.slot ? withoutFarmPiece(saved, spec.slot, spec.plant) : saved;
-      const blocked = t('farm.clear', 'Choose clear ground away from other plants, livestock and furniture.');
-      if (!farmSiteClear([x, z], pose, profile, remaining, yard.pool.list())) return blocked;
-      const radius = (FARM_ANIMALS[spec.species]?.radius ?? SOIL_RADIUS) * pose.scale;
-      for (const [dx, dz] of spec.species ? [[0, 0]] : posedSpots(spec.size, pose)) {
-        const point = [origin[0] + x + dx, origin[1] + lot.y, origin[2] + z + dz];
-        for (const node of nearbyCrops(entryOf(yard), point, deps.translation(yard.px, yard.py))) {
-          if (node.bk === yard.bk && (node.slot === 'stock' || GARDEN_SLOTS.includes(node.slot))) continue;
-          const at = node.at();
+      const blocked = spec.species
+        ? t('farm.clear', 'Choose clear ground away from other plants, livestock and furniture.')
+        : t(
+            'farm.gardenClear',
+            'Choose clear soil in the original yard, away from doors, paving, plants, livestock and furniture.',
+          );
+      if (!spec.species) {
+        if (entryOf(yard)?.tilemapBytes && !parcelClear) return t('farm.checkingYard', 'Checking the yard…');
+        if (parcelClear && !parcelClear([x, z], pose)) return blocked;
+        const p = entryOf(yard);
+        for (const [dx, dz] of gardenSpotsAt([x, z], pose)) {
+          const ax = yard.frame.at[0] + dx,
+            az = yard.frame.at[2] + dz;
           if (
-            Math.hypot(point[0] - at[0], point[2] - at[2]) <
-            radius + (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1)
+            p?.tilemapBytes &&
+            !gardenOnGrid(
+              ax,
+              az,
+              RMB_TILE_SIDE,
+              (i, j) =>
+                i >= 0 &&
+                j >= 0 &&
+                i < TERRAIN_TILE_DIM &&
+                j < TERRAIN_TILE_DIM &&
+                (!gardenSoilTile(p.tilemapBytes[j * TERRAIN_TILE_DIM + i] >> 2) || p.paths?.[j * TERRAIN_TILE_DIM + i]),
+            )
+          )
+            return blocked;
+          const plan = p?.gardenFabric;
+          if (
+            plan &&
+            !gardenOnGrid(ax - p.locOrigin[0], az - p.locOrigin[2], NAV_CELL, (i, j) => {
+              if (i < 0 || j < 0 || i >= plan.W || j >= plan.H) return false;
+              const k = plan.kind[j * plan.W + i];
+              return (
+                k === FABRIC_KIND.main || k === FABRIC_KIND.pave || k === FABRIC_KIND.side || k === FABRIC_KIND.alley
+              );
+            })
           )
             return blocked;
         }
       }
-      if (!spec.slot && !spec.species && GARDEN_SLOTS.every((slot) => saved[slot]?.offset))
-        return t('farm.full', 'All four gardens are placed.');
+      if (!farmSiteClear([x, z], pose, profile, remaining, yard.pool.list())) return blocked;
+      const radius = (FARM_ANIMALS[spec.species]?.radius ?? SOIL_RADIUS) * pose.scale;
+      for (const [dx, dz] of spec.species ? [[0, 0]] : posedSpots(spec.size, pose)) {
+        const point = [origin[0] + x + dx, origin[1] + lot.y, origin[2] + z + dz];
+        if (!spec.species) {
+          point[1] = deps.farmGround?.(point[0], point[2]) ?? point[1];
+          let obstructed = false;
+          deps.collider?.()?.cover?.near(point, SOIL_RADIUS + GARDEN_CLEARANCE, (body, _x, y) => {
+            const node = farmCenter(body.c);
+            if (node?.bk === yard.bk && node.slot === spec.slot) return;
+            if (y < point[1] + 0.6 && y + body.h > point[1] - 0.1) obstructed = true;
+          });
+          if (obstructed) return blocked;
+        }
+        for (const node of nearbyCrops(entryOf(yard), point, deps.translation(yard.px, yard.py))) {
+          if (node.bk === yard.bk && (node.slot === 'stock' || isGardenSlot(node.slot))) continue;
+          const at = node.at();
+          if (
+            Math.hypot(point[0] - at[0], point[2] - at[2]) <
+            radius +
+              (spec.species ? 0 : GARDEN_CLEARANCE) +
+              (FARM_ANIMALS[node.species]?.radius ?? SOIL_RADIUS) * (node.scale ?? 1)
+          )
+            return blocked;
+        }
+      }
+      if (!spec.species && price(spec) && (!deps.realm?.() || wallet.gold < price(spec)))
+        return t('farm.gardenGold', 'You need {price} gold to build these soil spots.', { price: price(spec) });
       if (spec.species && !spec.slot && wallet.gold < LIVESTOCK_PRICE)
-        return t('farm.goldNeeded','You need {price} gold to buy livestock.',{price:LIVESTOCK_PRICE});
+        return t('farm.goldNeeded', 'You need {price} gold to buy livestock.', { price: LIVESTOCK_PRICE });
       return null;
     }
     async function save(spec, piece) {
       const pose = { offset: [piece.pos[0], piece.pos[2]], ...farmPose({ yaw: piece.rot[0], scale: piece.scale }) };
       const farm = (body) => deps.homes.farm(yard.mapId, yard.bk, body);
-      let answer;
+      let body;
       if (spec.slot) {
-        const from = { offset: spec.from.offset, ...(spec.slot === 'stock' ? {} : {size:spec.from.size ?? 4}), ...farmPose(spec.from) };
-        answer = await farm({
+        const from = {
+          offset: spec.from.offset,
+          ...(spec.slot === 'stock' ? {} : { size: spec.from.size ?? 4 }),
+          ...farmPose(spec.from),
+        };
+        body = {
           action: 'move-farm',
           slot: spec.slot,
           ...(spec.slot === 'stock' ? { plant: spec.plant } : {}),
           from,
           ...(spec.size !== undefined && spec.size !== (spec.from.size ?? 4) ? { size: spec.size } : {}),
           ...pose,
-        });
+        };
       } else if (spec.species) {
-        answer = await deps.realm()({
-          reserve: walletReserve(wallet, LIVESTOCK_PRICE).reserve,
-          needsAnswer: true,
-          call: (realm) => farm({ action: 'buy-animal', species: spec.species, realm, ...pose }),
-        });
+        body = { action: 'buy-animal', species: spec.species, ...pose };
       } else {
-        answer = await farm({ action: 'place-garden', size: spec.size, ...pose });
+        body = { action: 'place-garden', size: spec.size, ...pose };
       }
-      if (!answer?.ok) return deps.refusal?.(answer?.error) || t('farm.failedPlacement', 'Could not save this placement.');
+      const cost = price(spec);
+      const answer = cost
+        ? await deps.realm()({
+            reserve: walletReserve(wallet, cost).reserve,
+            needsAnswer: true,
+            call: (realm) => farm({ ...body, realm }),
+          })
+        : await farm(body);
+      if (!answer?.ok)
+        return deps.refusal?.(answer?.error) || t('farm.failedPlacement', 'Could not save this placement.');
       deps.say?.(
         spec.slot
           ? t('farm.moved', 'Placement updated.')
           : spec.species
-            ? t('farm.stockPlaced','{animal} placed in your yard.',{animal:FARM_ANIMALS[spec.species].name})
+            ? t('farm.stockPlaced', '{animal} placed in your yard.', { animal: FARM_ANIMALS[spec.species].name })
             : t('farm.gardenPlaced', 'Garden placed. Interact with a dirt mound to plant.'),
       );
       return true;
     }
     return {
       moves,
+      gardenLot,
+      price,
       canBuy: !!deps.realm?.(),
       async remove(spec) {
-        const answer = await deps.homes.farm(yard.mapId,yard.bk,{action:'remove-garden',slot:spec.slot,
-          from:{offset:spec.from.offset,size:spec.from.size??4,...farmPose(spec.from)}});
-        deps.say?.(answer?.ok ? t('farm.removed','Garden removed.') : (deps.refusal?.(answer?.error) || t('farm.failedPlacement','Could not save this placement.')));
+        const answer = await deps.homes.farm(yard.mapId, yard.bk, {
+          action: 'remove-garden',
+          slot: spec.slot,
+          from: { offset: spec.from.offset, size: spec.from.size ?? 4, ...farmPose(spec.from) },
+        });
+        deps.say?.(
+          answer?.ok
+            ? t('farm.removed', 'Garden removed.')
+            : deps.refusal?.(answer?.error) || t('farm.failedPlacement', 'Could not save this placement.'),
+        );
       },
       why,
       save,
